@@ -12,6 +12,7 @@ import (
 )
 
 type releaseUseCaseStub struct {
+	UseCase
 	metadataCalls int
 	metadataInput string
 	metadata      entities.Release

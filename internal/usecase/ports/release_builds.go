@@ -2,6 +2,8 @@ package ports
 
 import (
 	"context"
+	"time"
+
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 )
 
@@ -9,6 +11,9 @@ import (
 type ReleaseBuildRepository interface {
 	StoreReleaseBuild(context.Context, string, string, []byte, entities.ReleaseBuildMetadata) error
 	GetReleaseBuild(context.Context, string, string) ([]byte, error)
+	StoreReleaseDownloadToken(ctx context.Context, workspaceID, releaseID string, hash []byte, expiresAt time.Time) error
+	DeleteReleaseDownloadToken(ctx context.Context, workspaceID, releaseID string) error
+	GetReleaseBuildByDownloadToken(ctx context.Context, identity string, hash []byte) ([]byte, error)
 	LockWorkspaceSnapshot(context.Context, string) error
 	GetWorkspace(context.Context, string) (*entities.Workspace, error)
 }

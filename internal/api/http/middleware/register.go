@@ -24,7 +24,11 @@ func Register(app *fiber.App, cfg *config.Config, meter metric.Meter, logger *za
 			return isOriginAllowed(origin, cfg.HTTP.CORSAllowedOrigins)
 		},
 	}))
-	app.Use(otelfiber.Middleware(otelfiber.WithSpanNameFormatter(func(ctx *fiber.Ctx) string {
+	// The tracer captures the full query string. Request logs already strip it.
+	hasQueryToken := func(c *fiber.Ctx) bool {
+		return c.Context().QueryArgs().Has("token")
+	}
+	app.Use(otelfiber.Middleware(otelfiber.WithNext(hasQueryToken), otelfiber.WithSpanNameFormatter(func(ctx *fiber.Ctx) string {
 		return ctx.Method() + " " + routePattern(ctx)
 	})))
 	app.Use(servicefiber.RequestLoggerMiddleware(logger.With(zap.String("component", "http"))))

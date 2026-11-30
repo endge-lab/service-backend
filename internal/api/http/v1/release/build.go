@@ -59,15 +59,19 @@ func (h *Handler) CreateFromBuild(c *fiber.Ctx) error {
 
 // ExportBuild downloads the optional compiled release Bundle.
 // @Summary Скачать Bundle релиза
-// @Description Возвращает сохранённый Gzip Bundle отдельно от JSON snapshot релиза.
+// @Description Возвращает сохранённый Gzip Bundle отдельно от JSON snapshot. Без token требуется пользовательская сессия или Bearer JWT и X-Endge-Workspace. Токен скачивания даёт доступ к одному Bundle указанного релиза.
 // @ID exportReleaseBuild
 // @Tags Релизы
 // @Produce application/gzip
-// @Param X-Endge-Workspace header string true "Identity рабочего пространства"
+// @Param X-Endge-Workspace header string false "Identity рабочего пространства, обязателен для скачивания без token"
 // @Param identity path string true "Identity релиза"
 // @Success 200 {file} binary
+// @Failure 400 {object} shared.ErrorResponse
+// @Failure 401 {object} shared.ErrorResponse
+// @Failure 403 {object} shared.ErrorResponse
 // @Failure 404 {object} shared.ErrorResponse
 // @Security BearerAuth
+// @Security ReleaseDownloadToken
 // @Router /api/v1/releases/{identity}/bundle [get]
 func (h *Handler) ExportBuild(c *fiber.Ctx) error {
 	identity, err := shared.PathParam(c, "identity")

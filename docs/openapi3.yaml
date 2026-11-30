@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.27.0
+  version: 0.28.0
 paths:
   /api/session/me:
     get:
@@ -13639,16 +13639,16 @@ paths:
     get:
       security:
         - BearerAuth: []
-      description: Возвращает сохранённый Gzip Bundle отдельно от JSON snapshot релиза.
+        - ReleaseDownloadToken: []
+      description: Возвращает сохранённый Gzip Bundle отдельно от JSON snapshot. Без token требуется пользовательская сессия или Bearer JWT и X-Endge-Workspace. Токен скачивания даёт доступ к одному Bundle указанного релиза.
       tags:
         - Релизы
       summary: Скачать Bundle релиза
       operationId: exportReleaseBuild
       parameters:
-        - description: Identity рабочего пространства
+        - description: Identity рабочего пространства, обязателен для скачивания без token
           name: X-Endge-Workspace
           in: header
-          required: true
           schema:
             type: string
         - description: Identity релиза
@@ -13665,10 +13665,116 @@ paths:
               schema:
                 type: string
                 format: binary
+        "400":
+          description: Bad Request
+          content:
+            application/gzip:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/gzip:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/gzip:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
         "404":
           description: Not Found
           content:
             application/gzip:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/releases/{identity}/download-token":
+    post:
+      security:
+        - BearerAuth: []
+      description: Требует Workspace Admin. Выпуск заменяет текущий токен релиза. Секрет показывается один раз и действует 30 дней.
+      tags:
+        - Релизы
+      summary: Выпустить ссылку скачивания Bundle
+      operationId: issueReleaseDownloadToken
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Identity релиза
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/release.DownloadTokenResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+    delete:
+      security:
+        - BearerAuth: []
+      tags:
+        - Релизы
+      summary: Отозвать ссылку скачивания Bundle
+      operationId: revokeReleaseDownloadToken
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Identity релиза
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            "*/*":
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
   "/api/v1/releases/{identity}/export":
@@ -19205,6 +19311,10 @@ components:
         и групп токена. Персональный токен выпускает пользователь в Configurator («Для агента») или через
         POST /api/v1/access-tokens: он действует в одном workspace, имеет scope read или write, флаги commit и delete
         и срок действия; секрет показывается один раз. Без заголовка браузер использует HttpOnly cookie сессии после /auth/login.
+    ReleaseDownloadToken:
+      type: apiKey
+      name: token
+      in: query
   schemas:
     access_control.BulkRequest:
       type: object
@@ -23224,9 +23334,9 @@ components:
           type: string
         managed:
           description: Пути настроек TimelineChart, которые задаёт пресет и которые наследуются в режиме только для чтения.
+          type: array
           items:
             type: string
-          type: array
         name:
           description: Имя, которое указывается в атрибуте preset тега TimelineChart.
           type: string
@@ -25612,6 +25722,15 @@ components:
           type: string
           format: uuid
           example: 550e8400-e29b-41d4-a716-446655440006
+    release.DownloadTokenResponse:
+      type: object
+      properties:
+        expiresAt:
+          description: 'Время истечения (RFC 3339): после него объект недействителен.'
+          type: string
+        token:
+          description: Секрет персонального токена endge_pat_…; возвращается один раз при создании — сохраните его, повторно получить нельзя.
+          type: string
     release.ExportResponse:
       type: object
       properties:

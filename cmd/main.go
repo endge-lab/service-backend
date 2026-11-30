@@ -10,6 +10,9 @@ import "github.com/endge-lab/service-backend/internal/bootstrap"
 // @securityDefinitions.apikey BearerAuth
 // @in header
 // @name Authorization
+// @securityDefinitions.apikey ReleaseDownloadToken
+// @in query
+// @name token
 func main() {
 	bootstrap.NewApp().Run()
 }
