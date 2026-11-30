@@ -297,7 +297,7 @@ func TestReleaseExportAndRestoreShareArtifactReader(t *testing.T) {
 	}
 	coordinator := workspace_state.NewCoordinator(fixture.store, fixture.tx, artifacts, nil, 1)
 	commitUseCase := commits.NewUseCase(fixture.store, fixture.store, fixture.tx, coordinator)
-	releaseUseCase := releases.NewUseCase(fixture.store, fixture.store, fixture.store, coordinator, artifacts, fixture.store, fixture.tx, commitUseCase)
+	releaseUseCase := releases.NewUseCase(fixture.store, fixture.store, fixture.store, coordinator, artifacts, fixture.store, fixture.tx, commitUseCase, nil)
 	queryRepository := fixture.resources["queries"]
 
 	created, err := fixture.lifecycle.Create(fixture.ctx, documents.Definition{Collection: "queries"}, queryRepository, createInput(t, map[string]any{
@@ -402,7 +402,7 @@ func newRepositoryFixture(t *testing.T) *repositoryFixture {
 	return &repositoryFixture{
 		database: database, ctx: ctx, store: store, tx: tx, lifecycle: lifecycle, workspaces: workspaceUseCase,
 		revisions: revisions.NewUseCase(store, coordinator), commits: commitUseCase,
-		releases: releases.NewUseCase(store, store, store, coordinator, artifacts, store, tx, commitUseCase), resources: documentRepositories(store),
+		releases: releases.NewUseCase(store, store, store, coordinator, artifacts, store, tx, commitUseCase, nil), resources: documentRepositories(store),
 	}
 }
 

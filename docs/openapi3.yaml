@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.29.0
+  version: 0.30.0
 paths:
   /api/session/me:
     get:
@@ -13690,10 +13690,56 @@ paths:
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
   "/api/v1/releases/{identity}/download-token":
+    get:
+      security:
+        - BearerAuth: []
+      description: Требует Workspace Admin. Возвращает токен бессрочной ссылки, срок старой ссылки или пустой объект, если активной ссылки нет.
+      tags:
+        - Релизы
+      summary: Получить действующую ссылку скачивания Bundle
+      operationId: getReleaseDownloadToken
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Identity релиза
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/release.DownloadTokenResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
     post:
       security:
         - BearerAuth: []
-      description: Требует Workspace Admin. Выпуск заменяет текущий токен релиза. Секрет показывается один раз и действует 30 дней.
+      description: Требует Workspace Admin. Выпуск заменяет текущий токен релиза. Ссылка действует до явного отзыва или повторного выпуска.
       tags:
         - Релизы
       summary: Выпустить ссылку скачивания Bundle

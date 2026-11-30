@@ -5,37 +5,73 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"time"
 
 	domainerrors "github.com/endge-lab/service-backend/internal/domain/errors"
+	"github.com/endge-lab/service-backend/internal/usecase/ports"
 	"github.com/endge-lab/service-backend/internal/usecase/shared"
 )
 
 const downloadTokenPrefix = "endge_rel_"
-const downloadTokenLifetime = 30 * 24 * time.Hour
+
+type DownloadToken struct {
+	Token     string
+	ExpiresAt *time.Time // Set only for a legacy credential whose secret cannot be recovered.
+}
 
 // IssueDownloadToken rotates the download credential of an immutable compiled release.
-func (s *UseCase) IssueDownloadToken(ctx context.Context, identity string) (string, time.Time, error) {
+func (s *UseCase) IssueDownloadToken(ctx context.Context, identity string) (DownloadToken, error) {
 	_, scope, err := shared.AdminContext(ctx)
 	if err != nil {
-		return "", time.Time{}, err
+		return DownloadToken{}, err
 	}
 	release, err := s.releases.GetReleaseMetadata(ctx, scope.Workspace.ID, identity)
 	if err != nil {
-		return "", time.Time{}, shared.MapNotFound(err)
+		return DownloadToken{}, shared.MapNotFound(err)
 	}
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
-		return "", time.Time{}, err
+		return DownloadToken{}, err
 	}
 	token := downloadTokenPrefix + base64.RawURLEncoding.EncodeToString(secret[:])
 	hash := sha256.Sum256([]byte(token))
-	expiresAt := time.Now().UTC().Add(downloadTokenLifetime)
-	if err := s.builds.StoreReleaseDownloadToken(ctx, scope.Workspace.ID, release.ID, hash[:], expiresAt); err != nil {
-		return "", time.Time{}, shared.MapNotFound(err)
+	ciphertext, err := s.keyring.Encrypt(token, downloadTokenAAD(release.ID))
+	if err != nil {
+		return DownloadToken{}, err
 	}
-	return token, expiresAt, nil
+	if err := s.builds.StoreReleaseDownloadToken(ctx, scope.Workspace.ID, release.ID, hash[:], ciphertext); err != nil {
+		return DownloadToken{}, shared.MapNotFound(err)
+	}
+	return DownloadToken{Token: token}, nil
+}
+
+func (s *UseCase) GetDownloadToken(ctx context.Context, identity string) (DownloadToken, error) {
+	_, scope, err := shared.AdminContext(ctx)
+	if err != nil {
+		return DownloadToken{}, err
+	}
+	release, err := s.releases.GetReleaseMetadata(ctx, scope.Workspace.ID, identity)
+	if err != nil {
+		return DownloadToken{}, shared.MapNotFound(err)
+	}
+	ciphertext, expiresAt, err := s.builds.GetReleaseDownloadToken(ctx, scope.Workspace.ID, release.ID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return DownloadToken{}, nil
+	}
+	if err != nil {
+		return DownloadToken{}, err
+	}
+	if expiresAt != nil || len(ciphertext) == 0 {
+		return DownloadToken{ExpiresAt: expiresAt}, nil
+	}
+	token, err := s.keyring.Decrypt(ciphertext, downloadTokenAAD(release.ID))
+	return DownloadToken{Token: token}, err
+}
+
+func downloadTokenAAD(releaseID string) []byte {
+	return []byte("release-download-token:" + releaseID)
 }
 
 // RevokeDownloadToken invalidates the current link, if any.

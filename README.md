@@ -159,6 +159,10 @@ Callback хранит в PostgreSQL только зашифрованный refr
 transactions и sessions удаляются фоновым процессом с интервалом
 `AUTH_SESSION_CLEANUP_INTERVAL`, а не внутри login request.
 
+Бессрочные токены скачивания Bundle тоже шифруются этим набором ключей.
+Для повторного копирования ссылок сохраняйте их ключи в
+`ENCRYPTION_PREVIOUS_KEYS`, пока ссылки не перевыпущены или не отозваны.
+
 Таблицы `configurator_auth_transactions` и `configurator_auth_sessions` являются
 внутренним security-state сервиса и не входят в workspace snapshot, export,
 backup или release.

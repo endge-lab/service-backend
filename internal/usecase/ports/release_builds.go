@@ -11,7 +11,8 @@ import (
 type ReleaseBuildRepository interface {
 	StoreReleaseBuild(context.Context, string, string, []byte, entities.ReleaseBuildMetadata) error
 	GetReleaseBuild(context.Context, string, string) ([]byte, error)
-	StoreReleaseDownloadToken(ctx context.Context, workspaceID, releaseID string, hash []byte, expiresAt time.Time) error
+	StoreReleaseDownloadToken(ctx context.Context, workspaceID, releaseID string, hash, ciphertext []byte) error
+	GetReleaseDownloadToken(ctx context.Context, workspaceID, releaseID string) (ciphertext []byte, expiresAt *time.Time, err error)
 	DeleteReleaseDownloadToken(ctx context.Context, workspaceID, releaseID string) error
 	GetReleaseBuildByDownloadToken(ctx context.Context, identity string, hash []byte) ([]byte, error)
 	LockWorkspaceSnapshot(context.Context, string) error

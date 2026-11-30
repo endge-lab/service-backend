@@ -8,14 +8,40 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// DownloadTokenResponse is returned only when a credential is issued.
+// DownloadTokenResponse contains the current credential or the expiry of a legacy link.
 type DownloadTokenResponse struct {
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Token     string     `json:"token,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// @Summary Получить действующую ссылку скачивания Bundle
+// @Description Требует Workspace Admin. Возвращает токен бессрочной ссылки, срок старой ссылки или пустой объект, если активной ссылки нет.
+// @ID getReleaseDownloadToken
+// @Tags Релизы
+// @Produce json
+// @Param X-Endge-Workspace header string true "Identity рабочего пространства"
+// @Param identity path string true "Identity релиза"
+// @Success 200 {object} DownloadTokenResponse
+// @Failure 401 {object} shared.ErrorResponse
+// @Failure 403 {object} shared.ErrorResponse
+// @Failure 404 {object} shared.ErrorResponse
+// @Security BearerAuth
+// @Router /api/v1/releases/{identity}/download-token [get]
+func (h *Handler) GetDownloadToken(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	identity, err := shared.PathParam(c, "identity")
+	if err != nil {
+		return respond.WriteErrorResponse(c, err)
+	}
+	link, err := h.usecase.GetDownloadToken(c.UserContext(), identity)
+	if err != nil {
+		return respond.WriteErrorResponse(c, err)
+	}
+	return c.JSON(DownloadTokenResponse{Token: link.Token, ExpiresAt: link.ExpiresAt})
 }
 
 // @Summary Выпустить ссылку скачивания Bundle
-// @Description Требует Workspace Admin. Выпуск заменяет текущий токен релиза. Секрет показывается один раз и действует 30 дней.
+// @Description Требует Workspace Admin. Выпуск заменяет текущий токен релиза. Ссылка действует до явного отзыва или повторного выпуска.
 // @ID issueReleaseDownloadToken
 // @Tags Релизы
 // @Produce json
@@ -28,16 +54,16 @@ type DownloadTokenResponse struct {
 // @Security BearerAuth
 // @Router /api/v1/releases/{identity}/download-token [post]
 func (h *Handler) IssueDownloadToken(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	identity, err := shared.PathParam(c, "identity")
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
-	token, expiresAt, err := h.usecase.IssueDownloadToken(c.UserContext(), identity)
+	link, err := h.usecase.IssueDownloadToken(c.UserContext(), identity)
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.Status(fiber.StatusCreated).JSON(DownloadTokenResponse{Token: token, ExpiresAt: expiresAt})
+	return c.Status(fiber.StatusCreated).JSON(DownloadTokenResponse{Token: link.Token})
 }
 
 // @Summary Отозвать ссылку скачивания Bundle
