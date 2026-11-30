@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.28.0
+  version: 0.28.1
 paths:
   /api/session/me:
     get:
@@ -13739,6 +13739,7 @@ paths:
     delete:
       security:
         - BearerAuth: []
+      description: Требует Workspace Admin. Отзывает текущий токен скачивания указанного релиза. Повторный отзыв возвращает 204.
       tags:
         - Релизы
       summary: Отозвать ссылку скачивания Bundle
