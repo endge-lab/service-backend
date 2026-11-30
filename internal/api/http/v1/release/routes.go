@@ -8,6 +8,8 @@ func RegisterRoutes(router fiber.Router, handler *Handler) {
 	resource.Post("/", handler.Create)
 	resource.Post("/from-build", handler.CreateFromBuild)
 	resource.Get("/:identity/bundle", handler.ExportBuild)
+	resource.Post("/:identity/download-token", handler.IssueDownloadToken)
+	resource.Delete("/:identity/download-token", handler.RevokeDownloadToken)
 	resource.Get("/", handler.List)
 	resource.Get("/:identity", handler.Get)
 	resource.Get("/:identity/export", handler.Export)

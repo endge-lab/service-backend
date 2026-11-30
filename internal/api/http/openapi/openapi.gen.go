@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.27.0\n" +
+		"  version: 0.28.0\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -13644,16 +13644,16 @@ var openAPI3YAML = []byte(
 		"    get:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Возвращает сохранённый Gzip Bundle отдельно от JSON snapshot релиза.\n" +
+		"        - ReleaseDownloadToken: []\n" +
+		"      description: Возвращает сохранённый Gzip Bundle отдельно от JSON snapshot. Без token требуется пользовательская сессия или Bearer JWT и X-Endge-Workspace. Токен скачивания даёт доступ к одному Bundle указанного релиза.\n" +
 		"      tags:\n" +
 		"        - Релизы\n" +
 		"      summary: Скачать Bundle релиза\n" +
 		"      operationId: exportReleaseBuild\n" +
 		"      parameters:\n" +
-		"        - description: Identity рабочего пространства\n" +
+		"        - description: Identity рабочего пространства, обязателен для скачивания без token\n" +
 		"          name: X-Endge-Workspace\n" +
 		"          in: header\n" +
-		"          required: true\n" +
 		"          schema:\n" +
 		"            type: string\n" +
 		"        - description: Identity релиза\n" +
@@ -13670,10 +13670,116 @@ var openAPI3YAML = []byte(
 		"              schema:\n" +
 		"                type: string\n" +
 		"                format: binary\n" +
+		"        \"400\":\n" +
+		"          description: Bad Request\n" +
+		"          content:\n" +
+		"            application/gzip:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"401\":\n" +
+		"          description: Unauthorized\n" +
+		"          content:\n" +
+		"            application/gzip:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"403\":\n" +
+		"          description: Forbidden\n" +
+		"          content:\n" +
+		"            application/gzip:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"        \"404\":\n" +
 		"          description: Not Found\n" +
 		"          content:\n" +
 		"            application/gzip:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"  \"/api/v1/releases/{identity}/download-token\":\n" +
+		"    post:\n" +
+		"      security:\n" +
+		"        - BearerAuth: []\n" +
+		"      description: Требует Workspace Admin. Выпуск заменяет текущий токен релиза. Секрет показывается один раз и действует 30 дней.\n" +
+		"      tags:\n" +
+		"        - Релизы\n" +
+		"      summary: Выпустить ссылку скачивания Bundle\n" +
+		"      operationId: issueReleaseDownloadToken\n" +
+		"      parameters:\n" +
+		"        - description: Identity рабочего пространства\n" +
+		"          name: X-Endge-Workspace\n" +
+		"          in: header\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: Identity релиза\n" +
+		"          name: identity\n" +
+		"          in: path\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"      responses:\n" +
+		"        \"201\":\n" +
+		"          description: Created\n" +
+		"          content:\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/release.DownloadTokenResponse\"\n" +
+		"        \"401\":\n" +
+		"          description: Unauthorized\n" +
+		"          content:\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"403\":\n" +
+		"          description: Forbidden\n" +
+		"          content:\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"404\":\n" +
+		"          description: Not Found\n" +
+		"          content:\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"    delete:\n" +
+		"      security:\n" +
+		"        - BearerAuth: []\n" +
+		"      tags:\n" +
+		"        - Релизы\n" +
+		"      summary: Отозвать ссылку скачивания Bundle\n" +
+		"      operationId: revokeReleaseDownloadToken\n" +
+		"      parameters:\n" +
+		"        - description: Identity рабочего пространства\n" +
+		"          name: X-Endge-Workspace\n" +
+		"          in: header\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: Identity релиза\n" +
+		"          name: identity\n" +
+		"          in: path\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"      responses:\n" +
+		"        \"204\":\n" +
+		"          description: No Content\n" +
+		"        \"401\":\n" +
+		"          description: Unauthorized\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"403\":\n" +
+		"          description: Forbidden\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"404\":\n" +
+		"          description: Not Found\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
 		"              schema:\n" +
 		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"  \"/api/v1/releases/{identity}/export\":\n" +
@@ -19210,6 +19316,10 @@ var openAPI3YAML = []byte(
 		"        и групп токена. Персональный токен выпускает пользователь в Configurator («Для агента») или через\n" +
 		"        POST /api/v1/access-tokens: он действует в одном workspace, имеет scope read или write, флаги commit и delete\n" +
 		"        и срок действия; секрет показывается один раз. Без заголовка браузер использует HttpOnly cookie сессии после /auth/login.\n" +
+		"    ReleaseDownloadToken:\n" +
+		"      type: apiKey\n" +
+		"      name: token\n" +
+		"      in: query\n" +
 		"  schemas:\n" +
 		"    access_control.BulkRequest:\n" +
 		"      type: object\n" +
@@ -23229,9 +23339,9 @@ var openAPI3YAML = []byte(
 		"          type: string\n" +
 		"        managed:\n" +
 		"          description: Пути настроек TimelineChart, которые задаёт пресет и которые наследуются в режиме только для чтения.\n" +
+		"          type: array\n" +
 		"          items:\n" +
 		"            type: string\n" +
-		"          type: array\n" +
 		"        name:\n" +
 		"          description: Имя, которое указывается в атрибуте preset тега TimelineChart.\n" +
 		"          type: string\n" +
@@ -25617,6 +25727,15 @@ var openAPI3YAML = []byte(
 		"          type: string\n" +
 		"          format: uuid\n" +
 		"          example: 550e8400-e29b-41d4-a716-446655440006\n" +
+		"    release.DownloadTokenResponse:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        expiresAt:\n" +
+		"          description: 'Время истечения (RFC 3339): после него объект недействителен.'\n" +
+		"          type: string\n" +
+		"        token:\n" +
+		"          description: Секрет персонального токена endge_pat_…; возвращается один раз при создании — сохраните его, повторно получить нельзя.\n" +
+		"          type: string\n" +
 		"    release.ExportResponse:\n" +
 		"      type: object\n" +
 		"      properties:\n" +

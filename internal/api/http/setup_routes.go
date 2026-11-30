@@ -123,6 +123,7 @@ func SetupRoutes(app *fiber.App, cfg *config.Config, connectedServices *service_
 	configuratorauth.RegisterPublicRoutes(router, handlers.ConfiguratorAuth)
 	router.Get("/auth/session", authMiddleware.AuthMiddleware(), handlers.CurrentUser.Resolve(), handlers.Session.AuthSession)
 	bridge.RegisterPublicRoutes(router, handlers.Bridge)
+	router.Get("/api/v1/releases/:identity/bundle", handlers.Release.DownloadByToken)
 	mcp.RegisterRoutes(router, handlers.MCP, authMiddleware.AuthMiddleware(), handlers.CurrentUser.Resolve())
 	api := router.Group("/api", authMiddleware.AuthMiddleware(), handlers.CurrentUser.Resolve(), httpmiddleware.AccessTokenPolicy(cfg.HTTPBasePath))
 	v1 := registerUnscopedAPIRoutes(api, handlers)

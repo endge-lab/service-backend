@@ -5,6 +5,7 @@ package e2e_test
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -116,6 +117,9 @@ func testBuiltReleaseCommitSnapshotAndRollback(t *testing.T, buildScope string) 
 	if !bytes.Equal(body, zipped.Bytes()) {
 		t.Fatal("stored Bundle changed")
 	}
+	if buildScope == "startup-composition" {
+		testReleaseDownloadLink(t, database, workspaceIdentity, zipped.Bytes())
+	}
 	snapshot := perform(t, app, http.MethodGet, "/api/v1/releases/built-release/export", nil, headers)
 	assertStatus(t, snapshot, fiber.StatusOK)
 	snapshot.Body.Close()
@@ -166,4 +170,73 @@ func testBuiltReleaseCommitSnapshotAndRollback(t *testing.T, buildScope string) 
 	absent := perform(t, app, http.MethodGet, "/api/v1/releases/legacy/bundle", nil, headers)
 	assertStatus(t, absent, fiber.StatusNotFound)
 	absent.Body.Close()
+	legacyToken := perform(t, app, http.MethodPost, "/api/v1/releases/legacy/download-token", nil, headers)
+	assertStatus(t, legacyToken, fiber.StatusNotFound)
+	legacyToken.Body.Close()
+}
+
+func testReleaseDownloadLink(t *testing.T, database *support.TestDatabase, workspaceIdentity string, bundle []byte) {
+	t.Helper()
+	provider := support.NewIdentityProvider(t)
+	app := support.NewTestApp(t, database, support.OIDCConfig(provider))
+	admin := bearer(provider.Token(t, support.TokenInput{Subject: "link-admin", Username: "link-admin", Groups: []string{"endge-platform-admins"}}))
+	viewer := bearer(provider.Token(t, support.TokenInput{Subject: "link-viewer", Username: "link-viewer"}))
+	_ = currentUserID(t, app, admin)
+	putMembership(t, app, admin, workspaceIdentity, currentUserID(t, app, viewer), "viewer")
+	admin = workspaceHeaders(admin, workspaceIdentity)
+	viewer = workspaceHeaders(viewer, workspaceIdentity)
+
+	const releasePath = "/api/v1/releases/built-release"
+	const tokenPath = releasePath + "/download-token"
+	const bundlePath = releasePath + "/bundle"
+	const downloadPath = bundlePath + "?token="
+	checkStatus := func(method, path string, headers map[string]string, status int) {
+		t.Helper()
+		response := perform(t, app, method, path, nil, headers)
+		defer response.Body.Close()
+		assertStatus(t, response, status)
+	}
+	issue := func() string {
+		t.Helper()
+		response := perform(t, app, http.MethodPost, tokenPath, nil, admin)
+		assertStatus(t, response, fiber.StatusCreated)
+		if response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("issued credential must not be cached")
+		}
+		return stringField(t, decodeObject(t, response), "token")
+	}
+
+	checkStatus(http.MethodPost, tokenPath, nil, fiber.StatusUnauthorized)
+	checkStatus(http.MethodPost, tokenPath, viewer, fiber.StatusForbidden)
+	checkStatus(http.MethodDelete, tokenPath, viewer, fiber.StatusForbidden)
+	checkStatus(http.MethodPost, "/api/v1/releases/last/download-token", admin, fiber.StatusNotFound)
+	checkStatus(http.MethodGet, releasePath+"/export", nil, fiber.StatusUnauthorized)
+	checkStatus(http.MethodGet, bundlePath, nil, fiber.StatusUnauthorized)
+	checkStatus(http.MethodGet, bundlePath, viewer, fiber.StatusOK)
+	checkStatus(http.MethodGet, downloadPath, viewer, fiber.StatusNotFound)
+	first := issue()
+	response := perform(t, app, http.MethodGet, downloadPath+first, nil, nil)
+	assertStatus(t, response, fiber.StatusOK)
+	got, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil || !bytes.Equal(got, bundle) {
+		t.Fatal("link did not deliver exact Bundle bytes")
+	}
+	if response.Header.Get("Cache-Control") != "private, no-store" {
+		t.Fatal("secret download URL must not be cached")
+	}
+	checkStatus(http.MethodGet, "/api/v1/releases/wrong-release/bundle?token="+first, nil, fiber.StatusNotFound)
+	checkStatus(http.MethodGet, downloadPath+first+"&token="+first, nil, fiber.StatusBadRequest)
+	checkStatus(http.MethodGet, releasePath+"/export?token="+first, nil, fiber.StatusUnauthorized)
+	second := issue()
+	checkStatus(http.MethodGet, downloadPath+first, nil, fiber.StatusNotFound)
+	checkStatus(http.MethodGet, downloadPath+second, nil, fiber.StatusOK)
+	checkStatus(http.MethodDelete, tokenPath, admin, fiber.StatusNoContent)
+	checkStatus(http.MethodGet, downloadPath+second, nil, fiber.StatusNotFound)
+	expired := issue()
+	hash := sha256.Sum256([]byte(expired))
+	if _, err := database.Pool.Exec(t.Context(), "UPDATE release_download_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = $1", hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	checkStatus(http.MethodGet, downloadPath+expired, nil, fiber.StatusNotFound)
 }

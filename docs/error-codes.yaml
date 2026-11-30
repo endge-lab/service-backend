@@ -1449,11 +1449,13 @@ codes:
     status: 404
     defaultMessage: Entity not found
     otherMessages:
+      - Bundle download link is unavailable
       - Маршрут не найден
     meaning: Сущность не найдена либо маршрут не существует (message «Маршрут не найден»).
     action: Проверьте путь и метод по OpenAPI; для сущности — identity/id и workspace. Не повторяйте с теми же значениями.
     sources:
       - internal/api/http/respond/errors.go
+      - internal/usecase/releases/download_token.go
       - internal/usecase/shared/errors.go
       - internal/usecase/workspace_state/support.go
   - code: nothing_to_commit
