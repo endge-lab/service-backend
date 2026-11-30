@@ -12,17 +12,17 @@ func TestPointerEscapingArraysAndTypedEquals(t *testing.T) {
 	if !ok {
 		t.Fatal("valid pointer rejected")
 	}
-	policy := NewPolicy("p", "source", "v", []Rule{{Path: path, Equals: json.Number("9007199254740993"), Grant: entities.MappedAccessGrant{Scope: "platform", Role: "admin"}}})
+	policy := NewPolicy("source", "v", map[string][]Rule{"p": {{Path: path, Equals: json.Number("9007199254740993"), Grant: entities.MappedAccessGrant{Scope: "platform", Role: "admin"}}}})
 	claims := map[string]any{"a/b": map[string]any{"~flag": []any{json.Number("9007199254740993")}}}
-	if len(policy.Map(claims)) != 1 {
+	if len(policy.Map("p", claims)) != 1 {
 		t.Fatal("escaped array pointer did not match exact integer")
 	}
 	claims["a/b"] = map[string]any{"~flag": []any{json.Number("9007199254740992")}}
-	if len(policy.Map(claims)) != 0 {
+	if len(policy.Map("p", claims)) != 0 {
 		t.Fatal("neighbor integer incorrectly matched")
 	}
 	claims["a/b"] = map[string]any{"~flag": []any{"9007199254740993"}}
-	if len(policy.Map(claims)) != 0 {
+	if len(policy.Map("p", claims)) != 0 {
 		t.Fatal("string matched a numeric condition")
 	}
 	if !equalNumbers("1e2", "100.0") {
@@ -40,7 +40,7 @@ func TestLocalManagementPolicy(t *testing.T) {
 	if policy.External() || policy.RequireLocal() != nil || policy.Management().Mode != "local" {
 		t.Fatal("nil policy is not local")
 	}
-	if NewPolicy("p", "s", "v", nil).RequireLocal() == nil {
+	if NewPolicy("s", "v", map[string][]Rule{"p": nil}).RequireLocal() == nil {
 		t.Fatal("external policy permits manual writes")
 	}
 }

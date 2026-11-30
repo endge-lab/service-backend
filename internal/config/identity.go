@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -27,10 +29,31 @@ type IdentityConfig struct {
 	GroupsClaim           string
 	PlatformAdminSubjects []string
 	PlatformAdminGroups   []string
+	OIDCIssuers           []OIDCIssuer `json:",omitempty"`
 	DevSubject            string
 	DevUsername           string
 	DevDisplayName        string
 	DevPlatformAdmin      bool
+}
+
+type OIDCIssuer struct {
+	ProviderID            string   `json:"providerId"`
+	Issuer                string   `json:"issuer"`
+	JWKSURL               string   `json:"jwksUrl"`
+	AllowedAudiences      []string `json:"allowedAudiences"`
+	PlatformAdminSubjects []string `json:"platformAdminSubjects,omitempty"`
+	PlatformAdminGroups   []string `json:"platformAdminGroups,omitempty"`
+}
+
+func (c IdentityConfig) TrustedIssuers() []OIDCIssuer {
+	if c.OIDCIssuers != nil {
+		return c.OIDCIssuers
+	}
+	return []OIDCIssuer{{
+		ProviderID: c.ProviderID, Issuer: c.Issuer, JWKSURL: c.JWKSURL,
+		AllowedAudiences: c.AllowedAudiences, PlatformAdminSubjects: c.PlatformAdminSubjects,
+		PlatformAdminGroups: c.PlatformAdminGroups,
+	}}
 }
 
 func loadIdentityConfig(base *kitconfig.ServiceConfig) (IdentityConfig, error) {
@@ -51,6 +74,21 @@ func loadIdentityConfig(base *kitconfig.ServiceConfig) (IdentityConfig, error) {
 		DevDisplayName:        env("AUTH_DEV_DISPLAY_NAME", "Endge Developer"),
 		DevPlatformAdmin:      envBool("AUTH_DEV_PLATFORM_ADMIN", true),
 	}
+	if raw, configured := os.LookupEnv("AUTH_OIDC_ISSUERS"); configured {
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&identity.OIDCIssuers); err != nil {
+			return IdentityConfig{}, fmt.Errorf("AUTH_OIDC_ISSUERS must be a JSON array of trusted issuers")
+		}
+		if decoder.Decode(new(any)) != io.EOF || len(identity.OIDCIssuers) == 0 {
+			return IdentityConfig{}, fmt.Errorf("AUTH_OIDC_ISSUERS must contain one nonempty JSON array")
+		}
+		for _, key := range []string{"AUTH_PROVIDER_ID", "AUTH_ISSUER", "AUTH_JWKS_URL", "AUTH_ALLOWED_AUDIENCES", "AUTH_PLATFORM_ADMIN_SUBJECTS", "AUTH_PLATFORM_ADMIN_GROUPS"} {
+			if strings.TrimSpace(os.Getenv(key)) != "" {
+				return IdentityConfig{}, fmt.Errorf("%s must be configured per issuer in AUTH_OIDC_ISSUERS", key)
+			}
+		}
+	}
 	if err := identity.Validate(base.App.IsProduction()); err != nil {
 		return IdentityConfig{}, err
 	}
@@ -67,8 +105,36 @@ func legacyJWKSURL(value kitconfig.ServiceAuthConfig) string {
 func (c IdentityConfig) Validate(production bool) error {
 	switch c.Mode {
 	case IdentityModeOIDC:
-		if c.ProviderID == "" || c.Issuer == "" || c.JWKSURL == "" || len(c.AllowedAudiences) == 0 || len(c.AllowedAlgorithms) == 0 {
+		if len(c.TrustedIssuers()) == 0 || len(c.AllowedAlgorithms) == 0 {
 			return fmt.Errorf("OIDC auth configuration is incomplete")
+		}
+		providers := make(map[string]bool)
+		issuers := make(map[string]bool)
+		for _, issuer := range c.TrustedIssuers() {
+			if issuer.ProviderID == "" || issuer.Issuer == "" || issuer.JWKSURL == "" || len(issuer.AllowedAudiences) == 0 {
+				return fmt.Errorf("OIDC auth configuration is incomplete")
+			}
+			if providers[issuer.ProviderID] || issuers[issuer.Issuer] {
+				return fmt.Errorf("OIDC provider IDs and issuers must be unique")
+			}
+			if c.OIDCIssuers != nil {
+				if issuer.ProviderID != strings.TrimSpace(issuer.ProviderID) {
+					return fmt.Errorf("OIDC provider ID must not contain surrounding whitespace")
+				}
+				if err := validateAuthHTTPURL("OIDC issuer", issuer.Issuer, production, false); err != nil {
+					return err
+				}
+				if err := validateAuthHTTPURL("OIDC JWKS URL", issuer.JWKSURL, production, false); err != nil {
+					return err
+				}
+				for _, audience := range issuer.AllowedAudiences {
+					if strings.TrimSpace(audience) == "" || audience != strings.TrimSpace(audience) {
+						return fmt.Errorf("OIDC audiences must be nonempty and contain no surrounding whitespace")
+					}
+				}
+			}
+			providers[issuer.ProviderID] = true
+			issuers[issuer.Issuer] = true
 		}
 		for _, algorithm := range c.AllowedAlgorithms {
 			upper := strings.ToUpper(strings.TrimSpace(algorithm))
@@ -77,6 +143,9 @@ func (c IdentityConfig) Validate(production bool) error {
 			}
 		}
 	case IdentityModeDev:
+		if c.OIDCIssuers != nil {
+			return fmt.Errorf("AUTH_OIDC_ISSUERS requires AUTH_MODE=oidc")
+		}
 		if production {
 			return fmt.Errorf("AUTH_MODE=dev is forbidden in production")
 		}

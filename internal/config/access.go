@@ -19,12 +19,18 @@ import (
 const accessConfigName = "endge-access.yaml"
 
 type accessFile struct {
-	Version      int           `yaml:"version"`
-	Adapter      string        `yaml:"adapter"`
-	Provider     string        `yaml:"provider"`
-	DisplayName  string        `yaml:"displayName"`
-	ClaimsSource string        `yaml:"claimsSource"`
-	Rules        *[]accessRule `yaml:"rules"`
+	Version      int               `yaml:"version"`
+	Adapter      string            `yaml:"adapter"`
+	Provider     string            `yaml:"provider"`
+	DisplayName  string            `yaml:"displayName"`
+	ClaimsSource string            `yaml:"claimsSource"`
+	Rules        *[]accessRule     `yaml:"rules"`
+	Providers    *[]accessProvider `yaml:"providers"`
+}
+
+type accessProvider struct {
+	Provider string        `yaml:"provider"`
+	Rules    *[]accessRule `yaml:"rules"`
 }
 
 type accessRule struct {
@@ -95,12 +101,52 @@ func ParseAccessConfig(data []byte, identity IdentityConfig, login ConfiguratorA
 	if file.Version != 1 || file.Adapter != "oidc" || file.ClaimsSource != "access_token" {
 		return nil, fmt.Errorf("access configuration requires version 1, adapter oidc and claimsSource access_token")
 	}
-	if strings.TrimSpace(file.Provider) == "" || file.Provider != identity.ProviderID || strings.TrimSpace(file.DisplayName) == "" || file.Rules == nil {
-		return nil, fmt.Errorf("access configuration requires provider matching AUTH_PROVIDER_ID, displayName and rules")
+	if strings.TrimSpace(file.DisplayName) == "" {
+		return nil, fmt.Errorf("access configuration requires displayName")
 	}
+	configured := []accessProvider{{Provider: file.Provider, Rules: file.Rules}}
+	if file.Providers != nil {
+		if file.Provider != "" || file.Rules != nil {
+			return nil, fmt.Errorf("access configuration must use either provider and rules or providers")
+		}
+		configured = *file.Providers
+	}
+	trusted := make(map[string]bool)
+	for _, issuer := range identity.TrustedIssuers() {
+		trusted[issuer.ProviderID] = true
+	}
+	if len(configured) != len(trusted) {
+		return nil, fmt.Errorf("access configuration requires rules for every trusted OIDC provider")
+	}
+	providers := make(map[string][]access.Rule, len(configured))
+	for _, provider := range configured {
+		if strings.TrimSpace(provider.Provider) == "" || !trusted[provider.Provider] || provider.Rules == nil {
+			return nil, fmt.Errorf("access configuration requires a trusted provider and its rules")
+		}
+		if _, exists := providers[provider.Provider]; exists {
+			return nil, fmt.Errorf("duplicate access configuration provider %q", provider.Provider)
+		}
+		rules, err := compileAccessRules(*provider.Rules)
+		if err != nil {
+			return nil, fmt.Errorf("access configuration provider %q: %w", provider.Provider, err)
+		}
+		providers[provider.Provider] = rules
+	}
+	// Include trust configuration: persisted sessions cannot reuse a mapping after its trust boundary changes.
+	trust, _ := json.Marshal(struct {
+		Identity IdentityConfig
+		Login    ConfiguratorAuthConfig
+	}{identity, login})
+	hash := sha256.New()
+	_, _ = hash.Write(data)
+	_, _ = hash.Write(trust)
+	return access.NewPolicy(file.DisplayName, hex.EncodeToString(hash.Sum(nil)), providers), nil
+}
+
+func compileAccessRules(inputs []accessRule) ([]access.Rule, error) {
 	ids := map[string]bool{}
-	rules := make([]access.Rule, 0, len(*file.Rules))
-	for _, input := range *file.Rules {
+	rules := make([]access.Rule, 0, len(inputs))
+	for _, input := range inputs {
 		if strings.TrimSpace(input.ID) == "" || ids[input.ID] {
 			return nil, fmt.Errorf("access rule id must be nonempty and unique")
 		}
@@ -159,15 +205,7 @@ func ParseAccessConfig(data []byte, identity IdentityConfig, login ConfiguratorA
 		}
 		rules = append(rules, rule)
 	}
-	// Include trust configuration: persisted sessions cannot reuse a mapping after its trust boundary changes.
-	trust, _ := json.Marshal(struct {
-		Identity IdentityConfig
-		Login    ConfiguratorAuthConfig
-	}{identity, login})
-	hash := sha256.New()
-	_, _ = hash.Write(data)
-	_, _ = hash.Write(trust)
-	return access.NewPolicy(file.Provider, file.DisplayName, hex.EncodeToString(hash.Sum(nil)), rules), nil
+	return rules, nil
 }
 
 // Reject YAML-only indirection and nulls: every accepted field has explicit semantics.
@@ -185,7 +223,7 @@ func validateAccessYAMLNode(node *yaml.Node) error {
 			switch key.Value {
 			case "version":
 				want = "!!int"
-			case "rules":
+			case "rules", "providers":
 				want = "!!seq"
 			case "when", "grant":
 				want = "!!map"

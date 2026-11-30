@@ -28,7 +28,7 @@ func FuzzOIDCResolverMalformedToken(f *testing.F) {
 		}}})
 	}))
 	defer server.Close()
-	resolver, err := NewResolver(&config.Config{Identity: config.IdentityConfig{
+	resolver, err := NewResolver(f.Context(), &config.Config{Identity: config.IdentityConfig{
 		Mode: "oidc", ProviderID: "fuzz", Issuer: server.URL, JWKSURL: server.URL,
 		AllowedAudiences: []string{"endge-configurator"}, AllowedAlgorithms: []string{"RS256"},
 	}})

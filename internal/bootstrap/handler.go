@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"context"
+
 	configuratorauth "github.com/endge-lab/service-backend/internal/api/http/configurator_auth"
 	"github.com/endge-lab/service-backend/internal/api/http/mcp"
 	httpmiddleware "github.com/endge-lab/service-backend/internal/api/http/middleware"
@@ -55,7 +57,7 @@ func HandlerModules() fx.Option {
 	return fx.Options(
 		fx.Invoke(httpmiddleware.ConfigureTraceMiddleware),
 		fx.Provide(
-			auth.NewResolver,
+			newAuthResolver,
 			auth.NewOIDCAdapter,
 			auth.NewLoginAdapterRegistry,
 			auth.NewSessionManager,
@@ -150,6 +152,20 @@ func HandlerModules() fx.Option {
 			newMCPHandler,
 		),
 	)
+}
+
+func newAuthResolver(lifecycle fx.Lifecycle, cfg *config.Config) (auth.Resolver, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	resolver, err := auth.NewResolver(ctx, cfg)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	lifecycle.Append(fx.Hook{OnStop: func(context.Context) error {
+		cancel()
+		return nil
+	}})
+	return resolver, nil
 }
 
 // newMCPHandler передаёт MCP только сведения для агента, а не всю конфигурацию.

@@ -16,7 +16,7 @@ Composition, Query, Store, Component, Type, Style и другие сущност
 
 Нужно уметь подготовить переносимый пакет только для выбранного контекста, например:
 
-- facet selections `{ "application": "aodb", "customer": "ramax", "stage": "production" }`;
+- facet selections `{ "application": "operations", "customer": "example-customer", "stage": "production" }`;
 - startup Composition или явно выбранные корневые Composition;
 - все документы, от которых они транзитивно зависят;
 - требования к установленным integrations.
@@ -270,11 +270,11 @@ API принимает selection:
 ```json
 {
   "facetSelections": {
-    "application": "aodb",
-    "customer": "ramax",
+    "application": "operations",
+    "customer": "example-customer",
     "stage": "production"
   },
-  "compositionIdentities": ["aodb-main"]
+  "compositionIdentities": ["operations-main"]
 }
 ```
 
@@ -367,11 +367,11 @@ Target impact analysis выполняется в задаче синхрониз
   },
   "selection": {
     "facetSelections": {
-      "application": "aodb",
-      "customer": "ramax",
+      "application": "operations",
+      "customer": "example-customer",
       "stage": "production"
     },
-    "compositionIdentities": ["aodb-main"]
+    "compositionIdentities": ["operations-main"]
   },
   "documents": {
     "facets": [],
@@ -430,11 +430,11 @@ Body содержит selection.
   "releaseIdentity": "release-2026-08-05",
   "selection": {
     "facetSelections": {
-      "application": "aodb",
-      "customer": "ramax",
+      "application": "operations",
+      "customer": "example-customer",
       "stage": "production"
     },
-    "compositionIdentities": ["aodb-main"]
+    "compositionIdentities": ["operations-main"]
   },
   "roots": 4,
   "documents": 38,

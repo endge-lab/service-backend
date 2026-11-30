@@ -36,17 +36,25 @@ type Resolver interface {
 
 type resolver struct {
 	config  config.IdentityConfig
-	keyfunc keyfunc.Keyfunc
+	issuers map[string]issuerVerifier
 }
 
-func NewResolver(cfg *config.Config) (Resolver, error) {
+type issuerVerifier struct {
+	config config.OIDCIssuer
+	keys   keyfunc.Keyfunc
+}
+
+func NewResolver(ctx context.Context, cfg *config.Config) (Resolver, error) {
 	value := &resolver{config: cfg.Identity}
 	if cfg.Identity.Mode == config.IdentityModeOIDC {
-		keys, err := keyfunc.NewDefaultCtx(context.Background(), []string{cfg.Identity.JWKSURL})
-		if err != nil {
-			return nil, fmt.Errorf("initialize OIDC JWKS: %w", err)
+		value.issuers = make(map[string]issuerVerifier)
+		for _, issuer := range cfg.Identity.TrustedIssuers() {
+			keys, err := keyfunc.NewDefaultCtx(ctx, []string{issuer.JWKSURL})
+			if err != nil {
+				return nil, fmt.Errorf("initialize OIDC JWKS for provider %q: %w", issuer.ProviderID, err)
+			}
+			value.issuers[issuer.Issuer] = issuerVerifier{config: issuer, keys: keys}
 		}
-		value.keyfunc = keys
 	}
 	return value, nil
 }
@@ -61,13 +69,22 @@ func (r *resolver) Resolve(ctx context.Context, raw string) (Claims, error) {
 	}
 
 	claims := jwt.MapClaims{}
-	token, err := jwt.ParseWithClaims(raw, claims, r.keyfunc.KeyfuncCtx(ctx),
-		jwt.WithJSONNumber(), jwt.WithValidMethods(r.config.AllowedAlgorithms), jwt.WithIssuer(r.config.Issuer), jwt.WithLeeway(30*time.Second))
+	var verifier issuerVerifier
+	token, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
+		// Unverified iss selects keys only from the startup allowlist.
+		issuer, err := claims.GetIssuer()
+		known, ok := r.issuers[issuer]
+		if err != nil || !ok {
+			return nil, fmt.Errorf("token issuer is not trusted")
+		}
+		if kid, _ := token.Header["kid"].(string); strings.TrimSpace(kid) == "" {
+			return nil, fmt.Errorf("token kid is required")
+		}
+		verifier = known
+		return verifier.keys.KeyfuncCtx(ctx)(token)
+	}, jwt.WithJSONNumber(), jwt.WithValidMethods(r.config.AllowedAlgorithms), jwt.WithLeeway(30*time.Second))
 	if err != nil || !token.Valid {
 		return Claims{}, fmt.Errorf("invalid bearer token")
-	}
-	if kid, _ := token.Header["kid"].(string); strings.TrimSpace(kid) == "" {
-		return Claims{}, fmt.Errorf("token kid is required")
 	}
 
 	subject, err := claims.GetSubject()
@@ -75,11 +92,11 @@ func (r *resolver) Resolve(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, fmt.Errorf("token subject is required")
 	}
 	issuer, err := claims.GetIssuer()
-	if err != nil || issuer != r.config.Issuer {
+	if err != nil || issuer != verifier.config.Issuer {
 		return Claims{}, fmt.Errorf("token issuer is invalid")
 	}
 	audience, err := claims.GetAudience()
-	if err != nil || !intersects(audience, r.config.AllowedAudiences) {
+	if err != nil || !intersects(audience, verifier.config.AllowedAudiences) {
 		return Claims{}, fmt.Errorf("token audience is invalid")
 	}
 	expires, err := claims.GetExpirationTime()
@@ -93,11 +110,11 @@ func (r *resolver) Resolve(ctx context.Context, raw string) (Claims, error) {
 	}
 	groups := claimStrings(claims[r.config.GroupsClaim])
 	return Claims{
-		ProviderID: r.config.ProviderID, Subject: subject, Issuer: issuer,
+		ProviderID: verifier.config.ProviderID, Subject: subject, Issuer: issuer,
 		IssuedAt: issuedAt, TokenHash: hex.EncodeToString(hashToken(raw)), Attributes: map[string]any(claims),
 		Username: claimString(claims[r.config.UsernameClaim]), DisplayName: claimString(claims[r.config.DisplayNameClaim]),
 		Nonce: claimString(claims["nonce"]), Groups: groups, ExpiresAt: expires.Time,
-		PlatformAdmin: slices.Contains(r.config.PlatformAdminSubjects, subject) || intersects(groups, r.config.PlatformAdminGroups),
+		PlatformAdmin: slices.Contains(verifier.config.PlatformAdminSubjects, subject) || intersects(groups, verifier.config.PlatformAdminGroups),
 	}, nil
 }
 
