@@ -18,6 +18,7 @@ import (
 const MaxArchiveSize = 15 << 20
 const maxExpandedSize = 32 << 20
 const maxManifestSize = 16 << 10
+const maxTimelinePresetsSize = 2 << 20
 
 var identityPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 var rendererPrimitivePattern = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,63}$`)
@@ -49,10 +50,10 @@ func openArchive(data []byte) (map[string]*zip.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid ZIP: %w", err)
 	}
-	files := make(map[string]*zip.File, 3)
+	files := make(map[string]*zip.File, 4)
 	var total uint64
 	for _, file := range reader.File {
-		if !file.Mode().IsRegular() || (file.Name != "manifest.json" && file.Name != "module.js" && file.Name != "module.css") {
+		if !file.Mode().IsRegular() || (file.Name != "manifest.json" && file.Name != "module.js" && file.Name != "module.css" && file.Name != "timeline-presets.json") {
 			return nil, fmt.Errorf("invalid ZIP entry %q", file.Name)
 		}
 		if files[file.Name] != nil || file.UncompressedSize64 > maxExpandedSize-total {
@@ -61,8 +62,14 @@ func openArchive(data []byte) (map[string]*zip.File, error) {
 		total += file.UncompressedSize64
 		files[file.Name] = file
 	}
-	if files["manifest.json"] == nil || files["module.js"] == nil || files["module.js"].UncompressedSize64 == 0 {
-		return nil, errors.New("manifest.json and non-empty module.js are required")
+	if files["manifest.json"] == nil {
+		return nil, errors.New("manifest.json is required")
+	}
+	if file := files["module.js"]; file != nil && file.UncompressedSize64 == 0 {
+		return nil, errors.New("module.js must be non-empty")
+	}
+	if file := files["timeline-presets.json"]; file != nil && file.UncompressedSize64 > maxTimelinePresetsSize {
+		return nil, errors.New("timeline-presets.json is too large")
 	}
 	if files["manifest.json"].UncompressedSize64 > maxManifestSize {
 		return nil, errors.New("manifest.json is too large")
@@ -109,8 +116,16 @@ func parseArchive(data []byte, expectedIdentity, actor string) (entities.ModuleV
 	if !validVersion(manifest.Version) {
 		return entities.ModuleVersion{}, errors.New("manifest.json requires an exact SemVer version")
 	}
-	if manifest.FormatVersion != 1 || manifest.HostAPI != 1 {
-		return entities.ModuleVersion{}, errors.New("manifest.json requires formatVersion 1 and hostApi 1")
+	if manifest.HostAPI != 1 || (manifest.FormatVersion != 1 && manifest.FormatVersion != 2) {
+		return entities.ModuleVersion{}, errors.New("manifest.json requires a supported formatVersion and hostApi 1")
+	}
+	hasCode := files["module.js"] != nil
+	presetFile := files["timeline-presets.json"]
+	if manifest.FormatVersion == 1 && (!hasCode || presetFile != nil || manifest.ModuleCode) {
+		return entities.ModuleVersion{}, errors.New("module format 1 requires module.js and does not support declarative presets")
+	}
+	if manifest.FormatVersion == 2 && (presetFile == nil || hasCode != manifest.ModuleCode || (!hasCode && files["module.css"] != nil)) {
+		return entities.ModuleVersion{}, errors.New("module format 2 requires timeline-presets.json and a matching moduleCode declaration")
 	}
 	if manifest.Contributes != nil {
 		if err := validateRenderers(manifest.Contributes.Renderers); err != nil {
@@ -118,6 +133,11 @@ func parseArchive(data []byte, expectedIdentity, actor string) (entities.ModuleV
 		}
 		if err := validateTimelinePresets(manifest.Contributes.TimelinePresets); err != nil {
 			return entities.ModuleVersion{}, err
+		}
+	}
+	if presetFile != nil {
+		if err := validateTimelinePresetFile(presetFile, manifest); err != nil {
+			return entities.ModuleVersion{}, fmt.Errorf("timeline-presets.json: %w", err)
 		}
 	}
 	sum := sha256.Sum256(data)
@@ -137,14 +157,105 @@ func validateRenderers(renderers []entities.ModuleRendererDescriptor) error {
 	return nil
 }
 
+var timelinePresetSettingPattern = regexp.MustCompile(`^(options|attributes|columns|grouping|groupAppearance|columnPresentation|interactionAppearance|sorting|markers|tooltips\.timing)(\.[a-zA-Z0-9_-]+)*$`)
+
 func validateTimelinePresets(presets []entities.ModuleTimelinePresetDescriptor) error {
 	seen := make(map[string]bool, len(presets))
 	for _, preset := range presets {
 		if strings.TrimSpace(preset.Name) == "" || len(preset.Name) > 128 ||
-			len(preset.Label) > 640 || seen[preset.Name] {
+			len(preset.Label) > 640 || seen[preset.Name] || len(preset.Managed) > 256 {
 			return fmt.Errorf("invalid or duplicate Timeline preset descriptor %q", preset.Name)
 		}
 		seen[preset.Name] = true
+		paths := make(map[string]bool, len(preset.Managed))
+		for _, path := range preset.Managed {
+			if len(path) > 160 || paths[path] || !timelinePresetSettingPattern.MatchString(path) {
+				return fmt.Errorf("invalid managed Timeline preset setting %q", path)
+			}
+			for _, key := range strings.Split(path, ".") {
+				if key == "__proto__" || key == "prototype" || key == "constructor" {
+					return fmt.Errorf("invalid managed Timeline preset setting %q", path)
+				}
+			}
+			paths[path] = true
+		}
+	}
+	return nil
+}
+
+type timelinePresetRecipe struct {
+	ID                 string          `json:"id,omitempty"`
+	Name               string          `json:"name,omitempty"`
+	Kind               string          `json:"kind,omitempty"`
+	When               string          `json:"when,omitempty"`
+	Target             string          `json:"target,omitempty"`
+	SelectionHighlight json.RawMessage `json:"selectionHighlight,omitempty"`
+	Paused             bool            `json:"paused,omitempty"`
+	Recipe             struct {
+		Backdrop    map[string]json.RawMessage `json:"backdrop,omitempty"`
+		Layout      map[string]json.RawMessage `json:"layout"`
+		Overlays    []json.RawMessage          `json:"overlays,omitempty"`
+		Elements    []json.RawMessage          `json:"elements,omitempty"`
+		BasePaused  bool                       `json:"basePaused,omitempty"`
+		Tooltip     json.RawMessage            `json:"tooltip,omitempty"`
+		BaseTooltip json.RawMessage            `json:"baseTooltip,omitempty"`
+		Variants    []json.RawMessage          `json:"variants,omitempty"`
+	} `json:"recipe"`
+}
+
+func validateTimelinePresetFile(file *zip.File, manifest entities.ModuleManifest) error {
+	reader, err := file.Open()
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	var definitions []struct {
+		Name                  string                          `json:"name"`
+		Attributes            map[string]json.RawMessage      `json:"attributes,omitempty"`
+		Options               map[string]json.RawMessage      `json:"options,omitempty"`
+		Columns               []map[string]json.RawMessage    `json:"columns,omitempty"`
+		ColumnPresentation    map[string]json.RawMessage      `json:"columnPresentation,omitempty"`
+		Markers               map[string]json.RawMessage      `json:"markers,omitempty"`
+		Sorting               map[string]json.RawMessage      `json:"sorting,omitempty"`
+		Grouping              map[string]json.RawMessage      `json:"grouping,omitempty"`
+		GroupAppearance       map[string]json.RawMessage      `json:"groupAppearance,omitempty"`
+		InteractionAppearance map[string]json.RawMessage      `json:"interactionAppearance,omitempty"`
+		Tooltips              map[string]json.RawMessage      `json:"tooltips,omitempty"`
+		Recipes               []timelinePresetRecipe          `json:"recipes,omitempty"`
+		Profiles              map[string]timelinePresetRecipe `json:"profiles,omitempty"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(reader, maxTimelinePresetsSize+1))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&definitions); err != nil {
+		return err
+	}
+	if len(definitions) == 0 || decoder.Decode(new(any)) != io.EOF || manifest.Contributes == nil {
+		return errors.New("expected a non-empty list of declared presets")
+	}
+	declared := make(map[string]bool)
+	for _, preset := range manifest.Contributes.TimelinePresets {
+		declared[preset.Name] = true
+	}
+	for _, item := range definitions {
+		if !declared[item.Name] || (!manifest.ModuleCode && len(item.Profiles) > 0) {
+			return fmt.Errorf("invalid preset definition %q", item.Name)
+		}
+		delete(declared, item.Name)
+		seen := make(map[string]bool, len(item.Recipes))
+		for _, recipe := range item.Recipes {
+			if strings.TrimSpace(recipe.ID) == "" || seen[recipe.ID] || len(recipe.Recipe.Layout) == 0 {
+				return fmt.Errorf("invalid or duplicate recipe %q in preset %q", recipe.ID, item.Name)
+			}
+			seen[recipe.ID] = true
+		}
+		for id, recipe := range item.Profiles {
+			if strings.TrimSpace(id) == "" || len(recipe.Recipe.Layout) == 0 {
+				return fmt.Errorf("profile %q in preset %q requires a replacement recipe", id, item.Name)
+			}
+		}
+	}
+	if !manifest.ModuleCode && len(declared) > 0 {
+		return errors.New("every preset in a data-only module needs a definition")
 	}
 	return nil
 }

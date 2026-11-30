@@ -17,6 +17,7 @@ type ModuleManifest struct {
 	Version       string               `json:"version"`
 	FormatVersion int                  `json:"formatVersion"`
 	HostAPI       int                  `json:"hostApi"`
+	ModuleCode    bool                 `json:"moduleCode,omitempty"`
 	Contributes   *ModuleContributions `json:"contributes,omitempty"`
 }
 
@@ -32,8 +33,9 @@ type ModuleRendererDescriptor struct {
 }
 
 type ModuleTimelinePresetDescriptor struct {
-	Name  string `json:"name"`
-	Label string `json:"label,omitempty"`
+	Name    string   `json:"name"`
+	Label   string   `json:"label,omitempty"`
+	Managed []string `json:"managed,omitempty"`
 }
 
 type ModuleVersion struct {

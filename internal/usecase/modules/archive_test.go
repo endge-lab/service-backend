@@ -87,7 +87,7 @@ func TestParseModuleRendererContributions(t *testing.T) {
 
 func TestParseModuleTimelinePresetContributions(t *testing.T) {
 	base := `{"identity":"rms-ui","version":"1.0.0","formatVersion":1,"hostApi":1,"contributes":{"timelinePresets":[%s]}}`
-	preset := `{"name":"rms-load","label":"RMS"}`
+	preset := `{"name":"rms-load","label":"RMS","managed":["options.snap","attributes.height"]}`
 	manifest := func(value string) entry { return entry{"manifest.json", strings.Replace(base, "%s", value, 1)} }
 	js := entry{"module.js", "export default function load() {}"}
 	version, err := parseArchive(makeArchive(t, manifest(preset+`,{"name":"rms-shifts"}`), js), "rms-ui", "publisher")
@@ -95,12 +95,61 @@ func TestParseModuleTimelinePresetContributions(t *testing.T) {
 		t.Fatal(err)
 	}
 	presets := version.Manifest.Contributes.TimelinePresets
-	if len(presets) != 2 || presets[0].Name != "rms-load" || presets[0].Label != "RMS" || presets[1].Name != "rms-shifts" {
+	if len(presets) != 2 || presets[0].Name != "rms-load" || presets[0].Label != "RMS" || strings.Join(presets[0].Managed, ",") != "options.snap,attributes.height" || presets[1].Name != "rms-shifts" {
 		t.Fatalf("preset descriptors were not preserved: %#v", presets)
 	}
-	for _, value := range []string{preset + "," + preset, `{"name":" "}`, `{"label":"RMS"}`} {
+	for _, value := range []string{preset + "," + preset, `{"name":" "}`, `{"label":"RMS"}`, `{"name":"rms-load","managed":["options.__proto__"]}`, `{"name":"rms-load","managed":["options.snap","options.snap"]}`} {
 		if _, err := parseArchive(makeArchive(t, manifest(value), js), "rms-ui", "publisher"); err == nil {
 			t.Fatalf("accepted invalid preset descriptors %s", value)
 		}
+	}
+}
+
+func TestDeclarativeTimelineModuleArchives(t *testing.T) {
+	base := `{"identity":"rms-ui","version":"1.1.0","formatVersion":2,"hostApi":1,"contributes":{"timelinePresets":[{"name":"rms-load"}]}}`
+	manifest := entry{"manifest.json", base}
+	mixed := entry{"manifest.json", strings.Replace(base, `"hostApi":1`, `"hostApi":1,"moduleCode":true`, 1)}
+	js := entry{"module.js", "export default () => ({})"}
+	declarative := entry{"timeline-presets.json", `[{
+		"name":"rms-load",
+		"attributes":{"height":420},
+		"grouping":{"mode":"data"},
+		"groupAppearance":{},
+		"interactionAppearance":{"selectionByTarget":{"task":false}},
+		"tooltips":{"rules":[],"timing":{"delay":150,"hideDelay":0}},
+		"recipes":[{
+			"id":"break","target":"task","selectionHighlight":false,
+			"recipe":{
+				"backdrop":{"id":"backdrop","type":"rect","fill":"transparent"},
+				"layout":{"id":"body","type":"rect","fill":"#123456"},
+				"variants":[{"id":"variant","name":"Variant","recipe":{"layout":{"id":"body","type":"rect"}}}]
+			}
+		}]
+	}]`}
+	overrides := entry{"timeline-presets.json", `[{"name":"rms-load","profiles":{"break":{"recipe":{"layout":{"id":"body","type":"rect","fill":"#123456"}}}}}]`}
+	for _, files := range [][]entry{{manifest, declarative}, {mixed, js, overrides}} {
+		version, err := parseArchive(makeArchive(t, files...), "rms-ui", "publisher")
+		if err != nil {
+			t.Fatal(err)
+		}
+		actual, err := new(UseCase).ReadAsset(version.Archive, "timeline-presets.json")
+		if err != nil || string(actual) != files[len(files)-1].content {
+			t.Fatalf("declarative payload not preserved: %s, %v", actual, err)
+		}
+	}
+	for name, files := range map[string][]entry{
+		"missing payload":   {manifest},
+		"undeclared JS":     {manifest, js, declarative},
+		"missing JS":        {mixed, overrides},
+		"missing base code": {manifest, overrides},
+		"missing recipe":    {manifest, {"timeline-presets.json", `[{"name":"rms-load","recipes":[{"id":"broken"}]}]`}},
+		"undeclared preset": {manifest, {"timeline-presets.json", `[{"name":"other"}]`}},
+		"duplicate preset":  {manifest, {"timeline-presets.json", `[{"name":"rms-load"},{"name":"rms-load"}]`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseArchive(makeArchive(t, files...), "rms-ui", "publisher"); err == nil {
+				t.Fatal("invalid declarative archive accepted")
+			}
+		})
 	}
 }

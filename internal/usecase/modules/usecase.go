@@ -198,7 +198,7 @@ func (*UseCase) ReadAsset(archive []byte, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if file := files[name]; file != nil && (name == "module.js" || name == "module.css") {
+	if file := files[name]; file != nil && (name == "module.js" || name == "module.css" || name == "timeline-presets.json") {
 		reader, err := file.Open()
 		if err != nil {
 			return nil, err

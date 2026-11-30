@@ -22,8 +22,9 @@ type VersionResponse struct {
 }
 
 type AssetURLs struct {
-	JS  string `json:"js"`
-	CSS string `json:"css,omitempty"`
+	JS              string `json:"js,omitempty"`
+	CSS             string `json:"css,omitempty"`
+	TimelinePresets string `json:"timelinePresets,omitempty"`
 }
 
 type PatchRequest struct {

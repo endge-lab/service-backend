@@ -86,18 +86,22 @@ func validateDeliveryPrograms(primary *releaseProgram, delivery *releaseDelivery
 		var modules []struct {
 			Manifest struct {
 				moduleReference
-				FormatVersion int `json:"formatVersion"`
-				HostAPI       int `json:"hostApi"`
+				FormatVersion int  `json:"formatVersion"`
+				HostAPI       int  `json:"hostApi"`
+				ModuleCode    bool `json:"moduleCode"`
 			} `json:"manifest"`
-			JS string `json:"js"`
+			JS              string            `json:"js"`
+			TimelinePresets []json.RawMessage `json:"timelinePresets"`
 		}
 		if json.Unmarshal(delivery.Modules, &modules) != nil || modules == nil {
 			return nil, errors.New("Invalid embedded modules")
 		}
 		for _, entry := range modules {
 			reference := entry.Manifest.moduleReference
-			if !required[reference] || reference.Identity == "" || reference.Version == "" || entry.JS == "" ||
-				entry.Manifest.FormatVersion != 1 || entry.Manifest.HostAPI != 1 {
+			if !required[reference] || reference.Identity == "" || reference.Version == "" || entry.Manifest.HostAPI != 1 ||
+				(entry.Manifest.FormatVersion != 1 && entry.Manifest.FormatVersion != 2) ||
+				(entry.Manifest.FormatVersion == 1 && (entry.JS == "" || len(entry.TimelinePresets) != 0 || entry.Manifest.ModuleCode)) ||
+				(entry.Manifest.FormatVersion == 2 && (len(entry.TimelinePresets) == 0 || (entry.JS != "") != entry.Manifest.ModuleCode)) {
 				return nil, errors.New("Invalid, duplicate or unrelated embedded module")
 			}
 			delete(required, reference)
