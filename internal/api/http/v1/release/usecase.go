@@ -2,7 +2,6 @@ package release
 
 import (
 	"context"
-	"time"
 
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 	resourceusecase "github.com/endge-lab/service-backend/internal/usecase/releases"
@@ -11,7 +10,8 @@ import (
 type UseCase interface {
 	CreateFromBuild(context.Context, resourceusecase.CreateFromBuildInput) (*entities.Release, error)
 	GetBuild(context.Context, string) ([]byte, *entities.Release, error)
-	IssueDownloadToken(context.Context, string) (string, time.Time, error)
+	IssueDownloadToken(context.Context, string) (resourceusecase.DownloadToken, error)
+	GetDownloadToken(context.Context, string) (resourceusecase.DownloadToken, error)
 	RevokeDownloadToken(context.Context, string) error
 	GetBuildByDownloadToken(ctx context.Context, identity, token string) ([]byte, error)
 	Create(context.Context, resourceusecase.CreateInput) (*entities.Release, error)

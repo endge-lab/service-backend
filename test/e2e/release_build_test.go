@@ -203,9 +203,24 @@ func testReleaseDownloadLink(t *testing.T, database *support.TestDatabase, works
 		if response.Header.Get("Cache-Control") != "no-store" {
 			t.Fatal("issued credential must not be cached")
 		}
-		return stringField(t, decodeObject(t, response), "token")
+		value := decodeObject(t, response)
+		if _, exists := value["expiresAt"]; exists {
+			t.Fatal("new release links must not expire")
+		}
+		return stringField(t, value, "token")
+	}
+	current := func() map[string]any {
+		t.Helper()
+		response := perform(t, app, http.MethodGet, tokenPath, nil, admin)
+		assertStatus(t, response, fiber.StatusOK)
+		if response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("current credential must not be cached")
+		}
+		return decodeObject(t, response)
 	}
 
+	checkStatus(http.MethodGet, tokenPath, nil, fiber.StatusUnauthorized)
+	checkStatus(http.MethodGet, tokenPath, viewer, fiber.StatusForbidden)
 	checkStatus(http.MethodPost, tokenPath, nil, fiber.StatusUnauthorized)
 	checkStatus(http.MethodPost, tokenPath, viewer, fiber.StatusForbidden)
 	checkStatus(http.MethodDelete, tokenPath, viewer, fiber.StatusForbidden)
@@ -214,7 +229,13 @@ func testReleaseDownloadLink(t *testing.T, database *support.TestDatabase, works
 	checkStatus(http.MethodGet, bundlePath, nil, fiber.StatusUnauthorized)
 	checkStatus(http.MethodGet, bundlePath, viewer, fiber.StatusOK)
 	checkStatus(http.MethodGet, downloadPath, viewer, fiber.StatusNotFound)
+	if len(current()) != 0 {
+		t.Fatal("a release with no link must have an empty status")
+	}
 	first := issue()
+	if stringField(t, current(), "token") != first {
+		t.Fatal("opening the dialog must return the issued credential")
+	}
 	response := perform(t, app, http.MethodGet, downloadPath+first, nil, nil)
 	assertStatus(t, response, fiber.StatusOK)
 	got, err := io.ReadAll(response.Body)
@@ -229,14 +250,32 @@ func testReleaseDownloadLink(t *testing.T, database *support.TestDatabase, works
 	checkStatus(http.MethodGet, downloadPath+first+"&token="+first, nil, fiber.StatusBadRequest)
 	checkStatus(http.MethodGet, releasePath+"/export?token="+first, nil, fiber.StatusUnauthorized)
 	second := issue()
+	if stringField(t, current(), "token") != second {
+		t.Fatal("current token must reflect rotation")
+	}
 	checkStatus(http.MethodGet, downloadPath+first, nil, fiber.StatusNotFound)
 	checkStatus(http.MethodGet, downloadPath+second, nil, fiber.StatusOK)
 	checkStatus(http.MethodDelete, tokenPath, admin, fiber.StatusNoContent)
 	checkStatus(http.MethodGet, downloadPath+second, nil, fiber.StatusNotFound)
-	expired := issue()
-	hash := sha256.Sum256([]byte(expired))
+	if len(current()) != 0 {
+		t.Fatal("revoked token must not be returned")
+	}
+
+	legacy := issue()
+	hash := sha256.Sum256([]byte(legacy))
+	if _, err := database.Pool.Exec(t.Context(), "UPDATE release_download_tokens SET token_ciphertext = NULL, expires_at = now() + interval '30 days' WHERE token_hash = $1", hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	value := current()
+	if _, exists := value["token"]; exists || stringField(t, value, "expiresAt") == "" {
+		t.Fatal("a legacy link must expose its expiry without the original secret")
+	}
+	checkStatus(http.MethodGet, downloadPath+legacy, nil, fiber.StatusOK)
 	if _, err := database.Pool.Exec(t.Context(), "UPDATE release_download_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = $1", hash[:]); err != nil {
 		t.Fatal(err)
 	}
-	checkStatus(http.MethodGet, downloadPath+expired, nil, fiber.StatusNotFound)
+	checkStatus(http.MethodGet, downloadPath+legacy, nil, fiber.StatusNotFound)
+	if len(current()) != 0 {
+		t.Fatal("an expired link must have an empty status")
+	}
 }
