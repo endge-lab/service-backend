@@ -41,6 +41,7 @@ func (h *Handler) IssueDownloadToken(c *fiber.Ctx) error {
 }
 
 // @Summary Отозвать ссылку скачивания Bundle
+// @Description Требует Workspace Admin. Отзывает текущий токен скачивания указанного релиза. Повторный отзыв возвращает 204.
 // @ID revokeReleaseDownloadToken
 // @Tags Релизы
 // @Param X-Endge-Workspace header string true "Identity рабочего пространства"

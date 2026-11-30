@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.28.0\n" +
+		"  version: 0.28.1\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -13744,6 +13744,7 @@ var openAPI3YAML = []byte(
 		"    delete:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
+		"      description: Требует Workspace Admin. Отзывает текущий токен скачивания указанного релиза. Повторный отзыв возвращает 204.\n" +
 		"      tags:\n" +
 		"        - Релизы\n" +
 		"      summary: Отозвать ссылку скачивания Bundle\n" +
