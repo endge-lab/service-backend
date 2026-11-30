@@ -351,7 +351,8 @@ schemas:
     versions: "Опубликованные неизменяемые версии модуля."
   entities.ModuleManifest:
     formatVersion: "Версия структуры ZIP и manifest."
-    hostApi: "Версия контракта JS-фабрики с хостом."
+    hostApi: "Версия контракта модуля с хостом."
+    moduleCode: "Для формата 2 указывает наличие module.js."
     contributes: "Опциональный список реализаций, предоставляемых версией модуля."
   entities.ModuleContributions:
     renderers: "Именованные реализации SFC-примитивов, доступные для выбора в Configurator."
@@ -359,6 +360,7 @@ schemas:
   entities.ModuleTimelinePresetDescriptor:
     name: "Имя, которое указывается в атрибуте preset тега TimelineChart."
     label: "Необязательное отображаемое название пресета."
+    managed: "Пути настроек TimelineChart, которые задаёт пресет и которые наследуются в режиме только для чтения."
   entities.ModuleRendererDescriptor:
     label: "Отображаемое имя рендерера."
     primitive: "Регистрочувствительный тег SFC-примитива, например Table."
@@ -371,7 +373,8 @@ schemas:
     size: "Размер оригинального ZIP в байтах."
   modules.AssetURLs:
     css: "Адрес module.css на Backend, если файл опубликован."
-    js: "Адрес module.js на Backend."
+    js: "Адрес module.js на Backend, если версия содержит код."
+    timelinePresets: "Адрес timeline-presets.json для декларативных пресетов формата 2."
   modules.VersionResponse:
     archiveUrl: "Адрес оригинального ZIP на Backend."
     assets: "Адреса файлов версии для браузерного загрузчика."

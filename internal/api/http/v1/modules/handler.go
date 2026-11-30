@@ -231,7 +231,13 @@ func (h *Handler) version(c *fiber.Ctx) error {
 		return respond.RespondDomainError(c, nil, err)
 	}
 	base := c.Path()[:strings.LastIndexByte(c.Path(), '/')] + "/" + url.PathEscape(result.Version)
-	assets := AssetURLs{JS: base + "/assets/module.js"}
+	assets := AssetURLs{}
+	if result.Manifest.FormatVersion == 1 || result.Manifest.ModuleCode {
+		assets.JS = base + "/assets/module.js"
+	}
+	if result.Manifest.FormatVersion == 2 {
+		assets.TimelinePresets = base + "/assets/timeline-presets.json"
+	}
 	if result.HasCSS {
 		assets.CSS = base + "/assets/module.css"
 	}
@@ -261,14 +267,14 @@ func (h *Handler) archive(c *fiber.Ctx) error {
 }
 
 // @Summary Файл сборки модуля
-// @Description Загружает JavaScript или CSS точной опубликованной версии.
+// @Description Загружает JavaScript, CSS или JSON с пресетами Timeline точной опубликованной версии.
 // @ID getModuleAsset
 // @Tags Модули
-// @Produce text/javascript,text/css
+// @Produce text/javascript,text/css,application/json
 // @Param identity path string true "Идентификатор модуля"
 // @Param version path string true "Точная версия SemVer"
-// @Param file path string true "module.js или module.css" Enums(module.js,module.css)
-// @Success 200 {file} file "JavaScript или CSS"
+// @Param file path string true "Файл артефакта модуля" Enums(module.js,module.css,timeline-presets.json)
+// @Success 200 {file} file "JavaScript, CSS или JSON"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
 // @Failure 404 {object} shared.ErrorResponse "Объект не найден"
 // @Security BearerAuth
@@ -285,6 +291,9 @@ func (h *Handler) asset(c *fiber.Ctx) error {
 	}
 	if name == "module.css" {
 		return sendFile(c, "text/css; charset=utf-8", data)
+	}
+	if name == "timeline-presets.json" {
+		return sendFile(c, "application/json; charset=utf-8", data)
 	}
 	return sendFile(c, "text/javascript; charset=utf-8", data)
 }

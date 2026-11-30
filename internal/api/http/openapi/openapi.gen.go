@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.26.0\n" +
+		"  version: 0.27.0\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -12196,7 +12196,7 @@ var openAPI3YAML = []byte(
 		"    get:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Загружает JavaScript или CSS точной опубликованной версии.\n" +
+		"      description: Загружает JavaScript, CSS или JSON с пресетами Timeline точной опубликованной версии.\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
 		"      summary: Файл сборки модуля\n" +
@@ -12214,7 +12214,7 @@ var openAPI3YAML = []byte(
 		"          required: true\n" +
 		"          schema:\n" +
 		"            type: string\n" +
-		"        - description: module.js или module.css\n" +
+		"        - description: Файл артефакта модуля\n" +
 		"          name: file\n" +
 		"          in: path\n" +
 		"          required: true\n" +
@@ -12223,15 +12223,20 @@ var openAPI3YAML = []byte(
 		"            enum:\n" +
 		"              - module.js\n" +
 		"              - module.css\n" +
+		"              - timeline-presets.json\n" +
 		"      responses:\n" +
 		"        \"200\":\n" +
-		"          description: JavaScript или CSS\n" +
+		"          description: JavaScript, CSS или JSON\n" +
 		"          content:\n" +
 		"            text/javascript:\n" +
 		"              schema:\n" +
 		"                type: string\n" +
 		"                format: binary\n" +
 		"            text/css:\n" +
+		"              schema:\n" +
+		"                type: string\n" +
+		"                format: binary\n" +
+		"            application/json:\n" +
 		"              schema:\n" +
 		"                type: string\n" +
 		"                format: binary\n" +
@@ -12244,6 +12249,9 @@ var openAPI3YAML = []byte(
 		"            text/css:\n" +
 		"              schema:\n" +
 		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"        \"404\":\n" +
 		"          description: Объект не найден\n" +
 		"          content:\n" +
@@ -12251,6 +12259,9 @@ var openAPI3YAML = []byte(
 		"              schema:\n" +
 		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"            text/css:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"            application/json:\n" +
 		"              schema:\n" +
 		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"  /api/v1/navigations:\n" +
@@ -23187,11 +23198,14 @@ var openAPI3YAML = []byte(
 		"          description: Версия структуры ZIP и manifest.\n" +
 		"          type: integer\n" +
 		"        hostApi:\n" +
-		"          description: Версия контракта JS-фабрики с хостом.\n" +
+		"          description: Версия контракта модуля с хостом.\n" +
 		"          type: integer\n" +
 		"        identity:\n" +
 		"          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.\n" +
 		"          type: string\n" +
+		"        moduleCode:\n" +
+		"          description: Для формата 2 указывает наличие module.js.\n" +
+		"          type: boolean\n" +
 		"        version:\n" +
 		"          description: Версия.\n" +
 		"          type: string\n" +
@@ -23213,6 +23227,11 @@ var openAPI3YAML = []byte(
 		"        label:\n" +
 		"          description: Необязательное отображаемое название пресета.\n" +
 		"          type: string\n" +
+		"        managed:\n" +
+		"          description: Пути настроек TimelineChart, которые задаёт пресет и которые наследуются в режиме только для чтения.\n" +
+		"          items:\n" +
+		"            type: string\n" +
+		"          type: array\n" +
 		"        name:\n" +
 		"          description: Имя, которое указывается в атрибуте preset тега TimelineChart.\n" +
 		"          type: string\n" +
@@ -25095,7 +25114,10 @@ var openAPI3YAML = []byte(
 		"          description: Адрес module.css на Backend, если файл опубликован.\n" +
 		"          type: string\n" +
 		"        js:\n" +
-		"          description: Адрес module.js на Backend.\n" +
+		"          description: Адрес module.js на Backend, если версия содержит код.\n" +
+		"          type: string\n" +
+		"        timelinePresets:\n" +
+		"          description: Адрес timeline-presets.json для декларативных пресетов формата 2.\n" +
 		"          type: string\n" +
 		"    modules.ListResponse:\n" +
 		"      type: object\n" +

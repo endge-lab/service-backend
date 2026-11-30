@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.26.0
+  version: 0.27.0
 paths:
   /api/session/me:
     get:
@@ -12191,7 +12191,7 @@ paths:
     get:
       security:
         - BearerAuth: []
-      description: Загружает JavaScript или CSS точной опубликованной версии.
+      description: Загружает JavaScript, CSS или JSON с пресетами Timeline точной опубликованной версии.
       tags:
         - Модули
       summary: Файл сборки модуля
@@ -12209,7 +12209,7 @@ paths:
           required: true
           schema:
             type: string
-        - description: module.js или module.css
+        - description: Файл артефакта модуля
           name: file
           in: path
           required: true
@@ -12218,15 +12218,20 @@ paths:
             enum:
               - module.js
               - module.css
+              - timeline-presets.json
       responses:
         "200":
-          description: JavaScript или CSS
+          description: JavaScript, CSS или JSON
           content:
             text/javascript:
               schema:
                 type: string
                 format: binary
             text/css:
+              schema:
+                type: string
+                format: binary
+            application/json:
               schema:
                 type: string
                 format: binary
@@ -12239,6 +12244,9 @@ paths:
             text/css:
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
         "404":
           description: Объект не найден
           content:
@@ -12246,6 +12254,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
             text/css:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+            application/json:
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
   /api/v1/navigations:
@@ -23182,11 +23193,14 @@ components:
           description: Версия структуры ZIP и manifest.
           type: integer
         hostApi:
-          description: Версия контракта JS-фабрики с хостом.
+          description: Версия контракта модуля с хостом.
           type: integer
         identity:
           description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
           type: string
+        moduleCode:
+          description: Для формата 2 указывает наличие module.js.
+          type: boolean
         version:
           description: Версия.
           type: string
@@ -23208,6 +23222,11 @@ components:
         label:
           description: Необязательное отображаемое название пресета.
           type: string
+        managed:
+          description: Пути настроек TimelineChart, которые задаёт пресет и которые наследуются в режиме только для чтения.
+          items:
+            type: string
+          type: array
         name:
           description: Имя, которое указывается в атрибуте preset тега TimelineChart.
           type: string
@@ -25090,7 +25109,10 @@ components:
           description: Адрес module.css на Backend, если файл опубликован.
           type: string
         js:
-          description: Адрес module.js на Backend.
+          description: Адрес module.js на Backend, если версия содержит код.
+          type: string
+        timelinePresets:
+          description: Адрес timeline-presets.json для декларативных пресетов формата 2.
           type: string
     modules.ListResponse:
       type: object
