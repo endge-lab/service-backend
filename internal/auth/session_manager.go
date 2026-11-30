@@ -459,7 +459,7 @@ func (r sessionRecord) identity() SessionIdentity {
 }
 
 func (m *SessionManager) identityRefreshDue(r sessionRecord, now time.Time) bool {
-	if m.access.External() && (r.ExternalAccess == nil || r.ExternalAccess.ConfigVersion != m.access.Version() || !r.ExternalAccess.ExpiresAt.After(now.Add(30*time.Second))) {
+	if m.access.External() && (r.ExternalAccess == nil || r.ExternalAccess.ConfigVersion != m.access.Version(r.ProviderID) || !r.ExternalAccess.ExpiresAt.After(now.Add(30*time.Second))) {
 		return true
 	}
 	return !r.IdentityRefreshAt.After(now.Add(30 * time.Second))

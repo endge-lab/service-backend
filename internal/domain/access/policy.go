@@ -21,25 +21,28 @@ type Rule struct {
 
 // Policy is compiled once at startup. A nil policy means local management.
 type Policy struct {
-	provider string
-	name     string
-	version  string
-	rules    []Rule
+	name      string
+	version   string
+	providers map[string][]Rule
 }
 
-func NewPolicy(provider, name, version string, rules []Rule) *Policy {
-	return &Policy{provider: provider, name: name, version: version, rules: rules}
+func NewPolicy(name, version string, providers map[string][]Rule) *Policy {
+	return &Policy{name: name, version: version, providers: providers}
 }
 func (p *Policy) External() bool { return p != nil }
-func (p *Policy) Provider() string {
+func (p *Policy) HasProvider(provider string) bool {
 	if p == nil {
+		return false
+	}
+	_, ok := p.providers[provider]
+	return ok
+}
+func (p *Policy) Version(provider string) string {
+	if !p.HasProvider(provider) {
 		return ""
 	}
-	return p.provider
-}
-func (p *Policy) Version() string {
-	if p == nil {
-		return ""
+	if len(p.providers) > 1 {
+		return p.version + ":" + provider
 	}
 	return p.version
 }
@@ -56,13 +59,13 @@ func (p *Policy) RequireLocal() error {
 	return nil
 }
 
-func (p *Policy) Map(claims map[string]any) []entities.MappedAccessGrant {
+func (p *Policy) Map(provider string, claims map[string]any) []entities.MappedAccessGrant {
 	result := make([]entities.MappedAccessGrant, 0)
 	if p == nil {
 		return result
 	}
 	grants := map[string]entities.MappedAccessGrant{}
-	for _, rule := range p.rules {
+	for _, rule := range p.providers[provider] {
 		value, ok := pointerValue(claims, rule.Path)
 		if !ok || !matches(value, rule) {
 			continue

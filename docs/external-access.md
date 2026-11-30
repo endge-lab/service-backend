@@ -57,10 +57,58 @@ ACCESS_CONFIG_FILE=/absolute/path/service-backend/endge-access.development.yaml
 файл завершает запуск ошибкой. Не включайте заготовку с `rules: []`, если
 не требуется удалить все назначения при синхронизации пользователя.
 
+## Несколько OIDC issuer
+
+`AUTH_OIDC_ISSUERS` задаёт JSON-массив доверенных issuer и заменяет
+`AUTH_PROVIDER_ID`, `AUTH_ISSUER`, `AUTH_JWKS_URL`, `AUTH_ALLOWED_AUDIENCES` и
+`AUTH_PLATFORM_ADMIN_*` при запуске с этим массивом. Без него действует
+конфигурация одного провайдера из отдельных переменных. Идентификаторы
+`providerId` и адреса `issuer` уникальны. Существующему issuer следует сохранить
+его `providerId`, чтобы продолжать использовать его записи пользователей.
+
+```dotenv
+AUTH_MODE=oidc
+AUTH_OIDC_ISSUERS='[{"providerId":"primary","issuer":"https://login.example.com/realms/main","jwksUrl":"https://login.example.com/realms/main/keys","allowedAudiences":["endge-configurator"]},{"providerId":"partner","issuer":"https://partner.example.org/oidc","jwksUrl":"https://partner.example.org/oidc/jwks","allowedAudiences":["workspace-reader"]}]'
+```
+
+Backend использует `iss` для выбора настроенной записи и проверяет JWT по
+подписи, issuer, audience и сроку действия. Ключи обновляются отдельно для
+каждого issuer. `AUTH_ALLOWED_ALGORITHMS` и имена claims общие для всех записей.
+В локальном режиме списки `platformAdminSubjects` и `platformAdminGroups` задают
+администраторов отдельно для каждой записи. Браузерный вход Конфигуратора
+задаётся существующими настройками `AUTH_LOGIN_ADAPTER`, `AUTH_AUTHORIZATION_URL`
+и `AUTH_TOKEN_URL`.
+
+В external-режиме задайте `providers` вместо верхнеуровневых `provider` и
+`rules`. Для каждого доверенного `providerId` укажите одну запись с правилами:
+
+```yaml
+version: 1
+adapter: oidc
+displayName: Workspace access
+claimsSource: access_token
+providers:
+  - provider: primary
+    rules:
+      - id: workspace-admins
+        when: {path: /groups, contains: workspace-admins}
+        grant: {scope: workspace, workspace: operations, role: admin}
+  - provider: partner
+    rules:
+      - id: workspace-readers
+        when: {path: /groups, contains: workspace-readers}
+        grant: {scope: workspace, workspace: operations, role: viewer}
+```
+
+Вычисление прав и актуальность сохранённого снимка привязаны к проверенному
+провайдеру. Все экземпляры одного Backend должны использовать одинаковый
+набор доверенных issuer и правил при выкладке.
+
 ## Правила
 
-Поддерживаются `version: 1`, `adapter: oidc`, `claimsSource: access_token` и один
-provider. Каждый элемент `rules` содержит уникальный `id`, условие `when` и
+Поддерживаются `version: 1`, `adapter: oidc`, `claimsSource: access_token` и правила
+одного или нескольких провайдеров. Каждый элемент `rules` содержит уникальный
+в пределах провайдера `id`, условие `when` и
 назначение `grant`. `rules: []` разрешён: любой корректно аутентифицированный
 пользователь получает пустой набор прав.
 

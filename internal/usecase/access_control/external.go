@@ -13,7 +13,7 @@ import (
 )
 
 func (s *UseCase) resolveExternalActor(ctx context.Context, input ports.UpsertCurrentUserInput, snapshot *entities.ExternalAccessSnapshot) (*entities.User, bool, error) {
-	if snapshot == nil || snapshot.ConfigVersion != s.policy.Version() || input.ProviderID != s.policy.Provider() ||
+	if snapshot == nil || !s.policy.HasProvider(input.ProviderID) || snapshot.ConfigVersion != s.policy.Version(input.ProviderID) ||
 		snapshot.IssuedAt.IsZero() || snapshot.TokenHash == "" || !snapshot.ExpiresAt.After(time.Now()) {
 		return nil, false, domainerrors.Forbidden("external_access_invalid", "Verified current external access is required")
 	}

@@ -70,6 +70,63 @@ func expectCode(t *testing.T, response *http.Response, status int, code string) 
 	}
 }
 
+func TestExternalAccessIsolatedOIDCIssuers(t *testing.T) {
+	db := postgresSuite.NewDatabase(t)
+	primary := support.NewIdentityProvider(t)
+	secondary := support.NewIdentityProvider(t)
+	cfg := support.OIDCConfig(primary)
+	cfg.Identity.OIDCIssuers = append(cfg.Identity.TrustedIssuers(), config.OIDCIssuer{
+		ProviderID: "secondary-oidc", Issuer: secondary.URL(), JWKSURL: secondary.URL() + "/jwks",
+		AllowedAudiences: []string{"endge-configurator"},
+	})
+	const policy = `version: 1
+adapter: oidc
+displayName: Example OIDC
+claimsSource: access_token
+providers:
+  - provider: test-oidc
+    rules:
+      - id: administrators
+        when: {path: /roles, contains: operators}
+        grant: {scope: platform, role: admin}
+  - provider: secondary-oidc
+    rules:
+      - id: readers
+        when: {path: /roles, contains: operators}
+        grant: {scope: workspace, workspace: default, role: viewer}
+`
+	var err error
+	cfg.Access, err = config.ParseAccessConfig([]byte(policy), cfg.Identity, cfg.ConfiguratorAuth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := support.NewTestApp(t, db, cfg)
+	input := externalTokenInput("shared-subject", time.Now().Add(-time.Minute), "operators")
+	admin := externalHeaders(t, primary, input)
+	viewer := externalHeaders(t, secondary, input)
+	createWorkspace(t, app, admin, "default")
+
+	session := func(headers map[string]string) map[string]any {
+		response := perform(t, app, http.MethodGet, "/api/session/me", nil, headers)
+		assertStatus(t, response, 200)
+		return decodeObject(t, response)
+	}
+	primarySession, secondarySession := session(admin), session(viewer)
+	if primarySession["platformAdmin"] != true || secondarySession["platformAdmin"] != false {
+		t.Fatal("second issuer inherited platform privileges")
+	}
+	if stringField(t, objectField(t, primarySession, "user"), "id") == stringField(t, objectField(t, secondarySession, "user"), "id") {
+		t.Fatal("users from independent issuers shared state")
+	}
+	workspaces := secondarySession["workspaces"].([]any)
+	if len(workspaces) != 1 || workspaces[0].(map[string]any)["role"] != "viewer" {
+		t.Fatalf("unexpected workspace grants: %v", workspaces)
+	}
+	response := perform(t, app, http.MethodGet, "/api/v1/domain", nil, viewer)
+	assertStatus(t, response, 200)
+	response.Body.Close()
+}
+
 func TestExternalAccessBearerLifecycle(t *testing.T) {
 	db := postgresSuite.NewDatabase(t)
 	provider := support.NewIdentityProvider(t)

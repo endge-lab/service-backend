@@ -33,6 +33,54 @@ rules:
 func accessTestIdentity() IdentityConfig      { return IdentityConfig{Mode: "oidc", ProviderID: "primary"} }
 func accessTestLogin() ConfiguratorAuthConfig { return ConfiguratorAuthConfig{Adapter: "oidc"} }
 
+func TestAccessConfigScopesRulesToTrustedProviders(t *testing.T) {
+	identity := accessTestIdentity()
+	identity.OIDCIssuers = []OIDCIssuer{{ProviderID: "primary"}, {ProviderID: "secondary"}}
+	const data = `version: 1
+adapter: oidc
+displayName: OIDC
+claimsSource: access_token
+providers:
+  - provider: primary
+    rules:
+      - id: admins
+        when: {path: /groups, contains: shared-group}
+        grant: {scope: platform, role: admin}
+  - provider: secondary
+    rules:
+      - id: readers
+        when: {path: /groups, contains: shared-group}
+        grant: {scope: workspace, workspace: example, role: viewer}
+`
+	policy, err := ParseAccessConfig([]byte(data), identity, accessTestLogin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := map[string]any{"groups": []any{"shared-group"}}
+	devGrants := policy.Map("primary", claims)
+	testGrants := policy.Map("secondary", claims)
+	if len(devGrants) != 1 || devGrants[0].Scope != "platform" ||
+		len(testGrants) != 1 || testGrants[0].Scope != "workspace" || testGrants[0].Role != "viewer" {
+		t.Fatalf("provider rules overlapped: primary %v, secondary %v", devGrants, testGrants)
+	}
+	if policy.Version("primary") == policy.Version("secondary") || policy.HasProvider("unknown") {
+		t.Fatal("provider snapshots are not isolated")
+	}
+	for name, invalid := range map[string]string{
+		"mixed forms": data + "provider: primary\n",
+		"unknown":     strings.Replace(data, "provider: secondary", "provider: unknown", 1),
+		"duplicate":   strings.Replace(data, "provider: secondary", "provider: primary", 1),
+		"missing":     strings.Split(data, "  - provider: secondary")[0],
+		"legacy":      accessTestFile,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseAccessConfig([]byte(invalid), identity, accessTestLogin()); err == nil {
+				t.Fatal("invalid provider policy accepted")
+			}
+		})
+	}
+}
+
 func TestAccessConfigStrictSchema(t *testing.T) {
 	cases := map[string]string{
 		"empty": "", "null document": "null", "empty object": "{}",
@@ -105,7 +153,7 @@ func TestAccessConfigMapsAllRolesAndStrictClaimTypes(t *testing.T) {
 		if err := json.Unmarshal([]byte(tc.json), &claims); err != nil {
 			t.Fatal(err)
 		}
-		got := policy.Map(claims)
+		got := policy.Map("primary", claims)
 		if len(got) != len(tc.roles) {
 			t.Fatalf("%s: grants=%v", tc.json, got)
 		}
@@ -161,7 +209,7 @@ func TestExternalAccessExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := policy.Map(map[string]any{"resource_access": map[string]any{"endge-configurator": map[string]any{"roles": []any{"platform-admin", "operations-admin", "operations-viewer"}}}})
+	got := policy.Map("primary", map[string]any{"resource_access": map[string]any{"endge-configurator": map[string]any{"roles": []any{"platform-admin", "operations-admin", "operations-viewer"}}}})
 	want := []entities.MappedAccessGrant{{Scope: "platform", Role: "admin"}, {Scope: "workspace", Workspace: "operations", Role: "admin"}}
 	left, _ := json.Marshal(got)
 	right, _ := json.Marshal(want)

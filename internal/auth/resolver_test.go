@@ -16,6 +16,71 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+func TestOIDCResolverIsolatesTrustedIssuers(t *testing.T) {
+	serveKeys := func() (*rsa.PrivateKey, string) {
+		t.Helper()
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{
+				"kty": "RSA", "kid": "shared-id", "use": "sig", "alg": "RS256",
+				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+			}}})
+		}))
+		t.Cleanup(server.Close)
+		return key, server.URL
+	}
+	primaryKey, primaryIssuer := serveKeys()
+	secondaryKey, secondaryIssuer := serveKeys()
+	resolver, err := NewResolver(t.Context(), &config.Config{Identity: config.IdentityConfig{
+		Mode: config.IdentityModeOIDC, AllowedAlgorithms: []string{"RS256"}, GroupsClaim: "groups",
+		OIDCIssuers: []config.OIDCIssuer{
+			{ProviderID: "primary", Issuer: primaryIssuer, JWKSURL: primaryIssuer, AllowedAudiences: []string{"primary-app"}, PlatformAdminGroups: []string{"admins"}},
+			{ProviderID: "secondary", Issuer: secondaryIssuer, JWKSURL: secondaryIssuer, AllowedAudiences: []string{"secondary-app"}},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, issuer, audience, provider string
+		key                              *rsa.PrivateKey
+		admin                            bool
+	}{
+		{"primary", primaryIssuer, "primary-app", "primary", primaryKey, true},
+		{"secondary with matching group name", secondaryIssuer, "secondary-app", "secondary", secondaryKey, false},
+		{"other issuer key with the same kid", secondaryIssuer, "secondary-app", "", primaryKey, false},
+		{"other issuer audience", secondaryIssuer, "primary-app", "", secondaryKey, false},
+		{"unknown issuer", "https://unknown.example.test", "secondary-app", "", secondaryKey, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+				"iss": tc.issuer, "aud": tc.audience, "sub": "same-subject",
+				"groups": []string{"admins"}, "exp": time.Now().Add(time.Hour).Unix(),
+			})
+			token.Header["kid"] = "shared-id"
+			raw, err := token.SignedString(tc.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			claims, err := resolver.Resolve(t.Context(), raw)
+			if tc.provider == "" {
+				if err == nil {
+					t.Fatal("untrusted token was accepted")
+				}
+				return
+			}
+			if err != nil || claims.ProviderID != tc.provider || claims.Issuer != tc.issuer || claims.PlatformAdmin != tc.admin {
+				t.Fatalf("wrong verification result for provider %s, admin %t, error %v", claims.ProviderID, claims.PlatformAdmin, err)
+			}
+		})
+	}
+}
+
 // TestOIDCResolverAcceptsKeycloakStyleRSAClaims проверяет совместимый с Keycloak RSA token.
 func TestOIDCResolverAcceptsKeycloakStyleRSAClaims(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -27,7 +92,7 @@ func TestOIDCResolverAcceptsKeycloakStyleRSAClaims(t *testing.T) {
 	}))
 	defer server.Close()
 	identity := config.IdentityConfig{Mode: "oidc", ProviderID: "keycloak", Issuer: server.URL, JWKSURL: server.URL, AllowedAudiences: []string{"endge-configurator"}, AllowedAlgorithms: []string{"RS256"}, UsernameClaim: "preferred_username", DisplayNameClaim: "name", GroupsClaim: "groups", PlatformAdminGroups: []string{"endge-platform-admins"}}
-	resolver, err := NewResolver(&config.Config{Identity: identity})
+	resolver, err := NewResolver(t.Context(), &config.Config{Identity: identity})
 	if err != nil {
 		t.Fatalf("create resolver: %v", err)
 	}
@@ -53,7 +118,7 @@ func TestOIDCResolverRejectsWrongAudience(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{"kty": "RSA", "kid": "key", "use": "sig", "alg": "RS256", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
 	}))
 	defer server.Close()
-	resolver, err := NewResolver(&config.Config{Identity: config.IdentityConfig{Mode: "oidc", ProviderID: "primary", Issuer: server.URL, JWKSURL: server.URL, AllowedAudiences: []string{"expected"}, AllowedAlgorithms: []string{"RS256"}}})
+	resolver, err := NewResolver(t.Context(), &config.Config{Identity: config.IdentityConfig{Mode: "oidc", ProviderID: "primary", Issuer: server.URL, JWKSURL: server.URL, AllowedAudiences: []string{"expected"}, AllowedAlgorithms: []string{"RS256"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +148,7 @@ func TestOIDCResolverRejectsUnsafeTokenVariants(t *testing.T) {
 		}}})
 	}))
 	defer server.Close()
-	resolver, err := NewResolver(&config.Config{Identity: config.IdentityConfig{
+	resolver, err := NewResolver(t.Context(), &config.Config{Identity: config.IdentityConfig{
 		Mode: "oidc", ProviderID: "primary", Issuer: server.URL, JWKSURL: server.URL,
 		AllowedAudiences: []string{"endge-configurator"}, AllowedAlgorithms: []string{"RS256"},
 	}})

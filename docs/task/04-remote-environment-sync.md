@@ -27,8 +27,8 @@ Endge может быть развёрнут в нескольких изоли�
 development backend
   workspace=dev
   release=2026.08.05
-  facets={application:aodb, customer:ramax, stage:production}
-  compositions=[aodb-main]
+  facets={application:operations, customer:example-customer, stage:production}
+  compositions=[operations-main]
             |
             | authenticated pull
             v
@@ -256,19 +256,19 @@ X-Endge-Workspace: <target workspace>
   "sourceReleaseIdentity": "release-2026-08-05",
   "selection": {
     "facetSelections": {
-      "application": "aodb",
-      "customer": "ramax",
+      "application": "operations",
+      "customer": "example-customer",
       "stage": "development"
     },
-    "compositionIdentities": ["aodb-main"]
+    "compositionIdentities": ["operations-main"]
   },
   "mapping": {
     "facets": {
-      "application": { "facetIdentity": "application", "documentIdentity": "aodb" },
-      "customer": { "facetIdentity": "customer", "documentIdentity": "ramax" },
+      "application": { "facetIdentity": "application", "documentIdentity": "operations" },
+      "customer": { "facetIdentity": "customer", "documentIdentity": "example-customer" },
       "stage": { "facetIdentity": "stage", "documentIdentity": "production" }
     },
-    "compositions": { "aodb-main": "aodb-main" }
+    "compositions": { "operations-main": "operations-main" }
   }
 }
 ```

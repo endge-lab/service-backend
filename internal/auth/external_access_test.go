@@ -15,7 +15,7 @@ func (r accessTokenResolver) Resolve(_ context.Context, raw string) (Claims, err
 }
 
 func TestExternalAccessRequiresFreshVerifiedClaims(t *testing.T) {
-	policy := access.NewPolicy("primary", "provider", "v1", nil)
+	policy := access.NewPolicy("provider", "v1", map[string][]access.Rule{"primary": nil})
 	valid := Claims{ProviderID: "primary", Subject: "user", Issuer: "issuer", IssuedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Minute), TokenHash: "verified-hash", Attributes: map[string]any{}}
 	for name, change := range map[string]func(*Claims){
 		"missing iat":                 func(c *Claims) { c.IssuedAt = time.Time{} },
@@ -49,13 +49,13 @@ func TestExternalAccessRequiresFreshVerifiedClaims(t *testing.T) {
 }
 
 func TestExternalSessionRefreshesWhenPolicyChanges(t *testing.T) {
-	policy := access.NewPolicy("primary", "provider", "new", nil)
+	policy := access.NewPolicy("provider", "new", map[string][]access.Rule{"primary": nil})
 	claims := Claims{ProviderID: "primary", IssuedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour), TokenHash: "hash", Attributes: map[string]any{}}
 	snapshot, err := MapExternalAccess(policy, claims)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := sessionRecord{IdentityRefreshAt: time.Now().Add(time.Hour), ExternalAccess: snapshot}
+	record := sessionRecord{ProviderID: "primary", IdentityRefreshAt: time.Now().Add(time.Hour), ExternalAccess: snapshot}
 	manager := &SessionManager{access: policy}
 	if manager.identityRefreshDue(record, time.Now()) {
 		t.Fatal("fresh mapping unexpectedly requires refresh")
