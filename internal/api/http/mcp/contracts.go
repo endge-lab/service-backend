@@ -12,6 +12,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/api/http/v1/configuration"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/converter"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/data_view"
+	"github.com/endge-lab/service-backend/internal/api/http/v1/document_move"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/facet"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/filter"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/folder"
@@ -29,6 +30,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/api/http/v1/vocab"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/workspace"
 	"github.com/endge-lab/service-backend/internal/domain/entities"
+	"github.com/endge-lab/service-backend/internal/usecase/documents"
 	"github.com/endge-lab/service-backend/internal/usecase/facets"
 	"github.com/endge-lab/service-backend/internal/usecase/workspaces"
 	appvalidator "github.com/endge-lab/service-kit-go/pkg/validator"
@@ -45,6 +47,7 @@ type Contracts struct {
 	FormatVersions  map[string]FormatVersion
 	Facets          FacetContracts
 	Commit          shared.RequestContract
+	MoveDocuments   func([]byte) (documents.MoveDocumentsInput, error)
 	WorkspaceCreate func([]byte) (workspaces.CreateInput, error)
 	WorkspacePatch  func([]byte) (workspaces.PatchInput, error)
 }
@@ -120,6 +123,7 @@ func BindContracts(validator appvalidator.Validator) Contracts {
 			DocumentPatch:  decodeWith(validator, facet.DocumentPatchRequest.Input),
 		},
 		Commit:          shared.NewRequestContract[commit.CreateRequest](validator),
+		MoveDocuments:   decodeWith(validator, document_move.MoveRequest.Input),
 		WorkspaceCreate: decodeWith(validator, workspace.CreateRequest.Input),
 		WorkspacePatch: func(body []byte) (workspaces.PatchInput, error) {
 			request, err := shared.DecodeAndValidateJSON[workspace.PatchRequest](body, validator)

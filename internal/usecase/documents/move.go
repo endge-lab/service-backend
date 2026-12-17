@@ -76,6 +76,11 @@ func (s *Lifecycle) MoveDocuments(ctx context.Context, input MoveDocumentsInput)
 		if item.Collection == entities.CollectionFolders {
 			return result, domainerrors.InvalidInput("folder_move_unsupported", "Folders must be moved through the folder lifecycle")
 		}
+		if item.Collection == entities.CollectionAuthProfiles {
+			if _, _, err = shared.AdminContext(ctx); err != nil {
+				return result, err
+			}
+		}
 		if err = validateIdentity(item.Identity); err != nil {
 			return result, err
 		}

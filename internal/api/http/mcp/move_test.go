@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestMCPMovesDocumentsInOneCall(t *testing.T) {
 		return call(t, session, "endge_move_documents", map[string]any{"folderIdentity": "vocabs", "documents": items})
 	}
 
-	moved, isError := move(item("types", "Airport", 1), item("queries", "flights", 1))
+	moved, isError := move(item("types", "Airport", 1), item("types", "Flight", 1))
 	if isError || moved["moved"] != float64(2) {
 		t.Fatalf("move: %v", moved)
 	}
@@ -26,7 +27,7 @@ func TestMCPMovesDocumentsInOneCall(t *testing.T) {
 	if first["identity"] != "Airport" || first["revision"] != float64(2) {
 		t.Fatalf("move must return new revisions: %v", moved)
 	}
-	if len(h.moves.calls) != 1 || h.moves.calls[0].Placement != "frontend" || h.moves.calls[0].FolderIdentity != "vocabs" || h.moves.calls[0].Documents[1].Identity != "flights" {
+	if len(h.moves.calls) != 1 || h.moves.calls[0].Placement != "frontend" || h.moves.calls[0].FolderIdentity != "vocabs" || h.moves.calls[0].Documents[1].Identity != "Flight" {
 		t.Fatalf("move must be one use case call: %+v", h.moves.calls)
 	}
 
@@ -44,6 +45,9 @@ func TestMCPMovesDocumentsInOneCall(t *testing.T) {
 	}
 	if result, rejected := move(); !rejected {
 		t.Fatalf("empty list must be rejected: %v", result)
+	}
+	if result, rejected := move(item("types", strings.Repeat("a", 161), 1)); !rejected || result["error"] != "validation_error" {
+		t.Fatalf("oversized identity must be rejected by the REST DTO: %v", result)
 	}
 	if len(h.moves.calls) != calls {
 		t.Fatalf("invalid input must not reach the use case: %+v", h.moves.calls)

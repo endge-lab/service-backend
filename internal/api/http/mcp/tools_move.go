@@ -2,10 +2,11 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
+	"github.com/endge-lab/service-backend/internal/api/http/v1/document_move"
 	"github.com/endge-lab/service-backend/internal/domain/entities"
-	"github.com/endge-lab/service-backend/internal/usecase/documents"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -19,7 +20,7 @@ type moveDocumentInput struct {
 type moveInput struct {
 	Documents      []moveDocumentInput `json:"documents" jsonschema:"Документы для переноса, от 1 до 500"`
 	FolderIdentity string              `json:"folderIdentity" jsonschema:"Identity папки назначения"`
-	Placement      string              `json:"placement,omitempty" jsonschema:"frontend (по умолчанию) — папка коллекции folderIdentity, workspace — папка общей структуры workspaceFolderIdentity"`
+	Placement      string              `json:"placement,omitempty" jsonschema:"frontend (по умолчанию) — папка коллекции folderIdentity, workspace — общая папка для документов разных коллекций (workspaceFolderIdentity)"`
 	Workspace      string              `json:"workspace,omitempty" jsonschema:"Identity workspace. Можно опустить для токена на один workspace"`
 }
 
@@ -41,7 +42,8 @@ func (t *tools) registerMoveTool(server *mcp.Server) {
 				name, _ := value.(string)
 				return name == entities.CollectionFolders || slices.Contains(entities.FacetCollections, name)
 			})
-			item["revision"].Minimum, _ = intRange(1, 0)
+			minimumRevision := float64(1)
+			item["revision"].Minimum = &minimumRevision
 		}),
 	}, t.moveDocuments)
 }
@@ -52,12 +54,23 @@ func (t *tools) moveDocuments(ctx context.Context, _ *mcp.CallToolRequest, in mo
 	if err != nil {
 		return errorResult(t.logger, tool, err)
 	}
-	input := documents.MoveDocumentsInput{FolderIdentity: in.FolderIdentity, Placement: in.Placement}
-	if input.Placement == "" {
-		input.Placement = "frontend"
+	request := document_move.MoveRequest{
+		Documents:      make([]document_move.MoveDocumentRequest, 0, len(in.Documents)),
+		FolderIdentity: in.FolderIdentity,
+		Placement:      in.Placement,
+	}
+	if request.Placement == "" {
+		request.Placement = "frontend"
 	}
 	for _, item := range in.Documents {
-		input.Documents = append(input.Documents, documents.MoveDocumentInput{Collection: item.Collection, Identity: item.Identity, ExpectedRevision: item.Revision})
+		request.Documents = append(request.Documents, document_move.MoveDocumentRequest{
+			Collection: item.Collection, Identity: item.Identity, ExpectedRevision: item.Revision,
+		})
+	}
+	payload, _ := json.Marshal(request)
+	input, err := t.contracts.MoveDocuments(payload)
+	if err != nil {
+		return errorResult(t.logger, tool, err)
 	}
 	result, err := t.useCases.Moves.MoveDocuments(ctx, input)
 	if err != nil {
