@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.31.0
+  version: 0.31.1
 paths:
   /api/session/me:
     get:
@@ -6560,18 +6560,46 @@ paths:
           required: true
           schema:
             type: string
+        - description: ETag ранее полученного рабочего snapshot
+          name: If-None-Match
+          in: header
+          schema:
+            type: string
       responses:
         "200":
           description: Рабочий snapshot
           headers:
+            Cache-Control:
+              description: private, no-cache
+              schema:
+                type: string
             ETag:
-              description: Generation и head sequence workspace
+              description: Контрольная сумма JSON рабочего snapshot
+              schema:
+                type: string
+            Vary:
+              description: Origin, X-Endge-Workspace, Authorization, Cookie
               schema:
                 type: string
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/domain.ExportResponse"
+        "304":
+          description: Рабочий snapshot не изменился
+          headers:
+            Cache-Control:
+              description: private, no-cache
+              schema:
+                type: string
+            ETag:
+              description: Контрольная сумма JSON рабочего snapshot
+              schema:
+                type: string
+            Vary:
+              description: Origin, X-Endge-Workspace, Authorization, Cookie
+              schema:
+                type: string
         "401":
           description: Требуется аутентификация
           content:

@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.31.0\n" +
+		"  version: 0.31.1\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -6565,18 +6565,46 @@ var openAPI3YAML = []byte(
 		"          required: true\n" +
 		"          schema:\n" +
 		"            type: string\n" +
+		"        - description: ETag ранее полученного рабочего snapshot\n" +
+		"          name: If-None-Match\n" +
+		"          in: header\n" +
+		"          schema:\n" +
+		"            type: string\n" +
 		"      responses:\n" +
 		"        \"200\":\n" +
 		"          description: Рабочий snapshot\n" +
 		"          headers:\n" +
+		"            Cache-Control:\n" +
+		"              description: private, no-cache\n" +
+		"              schema:\n" +
+		"                type: string\n" +
 		"            ETag:\n" +
-		"              description: Generation и head sequence workspace\n" +
+		"              description: Контрольная сумма JSON рабочего snapshot\n" +
+		"              schema:\n" +
+		"                type: string\n" +
+		"            Vary:\n" +
+		"              description: Origin, X-Endge-Workspace, Authorization, Cookie\n" +
 		"              schema:\n" +
 		"                type: string\n" +
 		"          content:\n" +
 		"            application/json:\n" +
 		"              schema:\n" +
 		"                $ref: \"#/components/schemas/domain.ExportResponse\"\n" +
+		"        \"304\":\n" +
+		"          description: Рабочий snapshot не изменился\n" +
+		"          headers:\n" +
+		"            Cache-Control:\n" +
+		"              description: private, no-cache\n" +
+		"              schema:\n" +
+		"                type: string\n" +
+		"            ETag:\n" +
+		"              description: Контрольная сумма JSON рабочего snapshot\n" +
+		"              schema:\n" +
+		"                type: string\n" +
+		"            Vary:\n" +
+		"              description: Origin, X-Endge-Workspace, Authorization, Cookie\n" +
+		"              schema:\n" +
+		"                type: string\n" +
 		"        \"401\":\n" +
 		"          description: Требуется аутентификация\n" +
 		"          content:\n" +
