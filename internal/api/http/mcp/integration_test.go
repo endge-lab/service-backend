@@ -325,7 +325,7 @@ func TestMCPUserSessionRequiresWorkspace(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, "jwt")
 	// Пользователь без роли Admin ни в одном workspace не видит endge_commit.
-	if names := toolNames(t, session); len(names) != 15 || slices.Contains(names, "endge_commit") {
+	if names := toolNames(t, session); len(names) != 16 || slices.Contains(names, "endge_commit") {
 		t.Fatalf("user session without Admin must see all tools except endge_commit, got %v", names)
 	}
 	missing, isError := call(t, session, "endge_list_documents", map[string]any{"collection": "queries"})
@@ -356,7 +356,7 @@ func TestMCPUserSessionSeesCommitOnlyWithAdminRole(t *testing.T) {
 		t.Fatalf("commit must not reach the use case: %v", h.commits.created)
 	}
 	for _, principal := range []string{"jwt-admin", "jwt-platform"} {
-		if names := toolNames(t, h.connect(t, principal)); len(names) != 16 || !slices.Contains(names, "endge_commit") {
+		if names := toolNames(t, h.connect(t, principal)); len(names) != 17 || !slices.Contains(names, "endge_commit") {
 			t.Fatalf("%s must see endge_commit: %v", principal, names)
 		}
 	}

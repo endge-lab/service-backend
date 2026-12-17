@@ -73,6 +73,7 @@ func instructions(docs *docsSource) string {
 Профили авторизации (auth-profiles) меняет только пользователь с ролью Admin: персональному токену они недоступны (access_token_admin_forbidden). Без профиля указывайте в Query и Stream auth: { mode: 'inherit' } или попросите пользователя создать профиль в Configurator.
 Фасеты и их документы (тенанты, регионы) — коллекции facets и facet-documents тех же инструментов; для facet-documents передавайте facetIdentity.
 Изменение, удаление и восстановление требуют текущей revision; при revision_conflict перечитайте документ. Откат к прошлой версии: endge_document_revisions → endge_get_revision → endge_restore_revision.
+Несколько документов в одну папку переносит endge_move_documents одной транзакцией; endge_update_document с folderIdentity — для одного документа.
 Изменения агента помечаются токеном в истории ревизий. Удаление и коммит выполняйте только по явной просьбе пользователя; перед коммитом покажите план (endge_commit_plan перечисляет документы). История коммитов — endge_list_commits, изменения коммита — endge_get_commit.
 Ошибка инструмента содержит code backend, HTTP-статус и подсказку hint.`)
 	if links := docs.links(); links != nil {
