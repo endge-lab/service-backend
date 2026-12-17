@@ -60,15 +60,29 @@ func (s *Coordinator) Export(ctx context.Context) (json.RawMessage, error) {
 
 // ExportLive возвращает текущее рабочее состояние с локальными server state-полями.
 func (s *Coordinator) ExportLive(ctx context.Context) (json.RawMessage, error) {
+	_, raw, err := s.ReadLive(ctx, nil)
+	return raw, err
+}
+
+// ReadLive lets a conditional reader skip the export when it accepts the current version.
+// Both reads use the same consistent database snapshot when a body is needed.
+func (s *Coordinator) ReadLive(ctx context.Context, matches func(string) bool) (string, json.RawMessage, error) {
 	scope, err := access(ctx)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
+	var version string
 	var result json.RawMessage
 	err = s.tx.WithinReadTransaction(ctx, func(txctx context.Context) error {
 		var txErr error
+		if matches != nil {
+			version, txErr = s.repository.LiveWorkspaceVersion(txctx, scope.Workspace.ID)
+			if txErr != nil || matches(version) {
+				return txErr
+			}
+		}
 		result, txErr = s.repository.ExportLiveWorkspace(txctx, scope.Workspace.ID)
 		return txErr
 	})
-	return result, err
+	return version, result, err
 }

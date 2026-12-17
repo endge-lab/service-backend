@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.31.1
+  version: 0.31.2
 paths:
   /api/session/me:
     get:
@@ -6574,7 +6574,7 @@ paths:
               schema:
                 type: string
             ETag:
-              description: Контрольная сумма JSON рабочего snapshot
+              description: Версия рабочего snapshot
               schema:
                 type: string
             Vary:
@@ -6593,7 +6593,7 @@ paths:
               schema:
                 type: string
             ETag:
-              description: Контрольная сумма JSON рабочего snapshot
+              description: Версия рабочего snapshot
               schema:
                 type: string
             Vary:

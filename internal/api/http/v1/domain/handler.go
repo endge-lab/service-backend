@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/api/http/middleware"
 	"github.com/endge-lab/service-backend/internal/api/http/respond"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/shared"
+	"github.com/endge-lab/service-backend/internal/config"
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 	domainerrors "github.com/endge-lab/service-backend/internal/domain/errors"
 	"github.com/endge-lab/service-backend/internal/usecase/workspace_state"
@@ -28,7 +28,7 @@ import (
 // @Param If-None-Match header string false "ETag ранее полученного рабочего snapshot"
 // @Success 200 {object} ExportResponse "Рабочий snapshot"
 // @Success 304 "Рабочий snapshot не изменился"
-// @Header 200,304 {string} ETag "Контрольная сумма JSON рабочего snapshot"
+// @Header 200,304 {string} ETag "Версия рабочего snapshot"
 // @Header 200,304 {string} Cache-Control "private, no-cache"
 // @Header 200,304 {string} Vary "Origin, X-Endge-Workspace, Authorization, Cookie"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
@@ -37,16 +37,19 @@ import (
 // @Security BearerAuth
 // @Router /api/v1/domain [get]
 func (h *Handler) Live(c *fiber.Ctx) error {
-	raw, err := h.usecase.Live(c.UserContext())
+	etag := func(version string) string {
+		return fmt.Sprintf("W/%q", "live:"+h.appVersion+":"+version)
+	}
+	version, raw, err := h.usecase.ReadLive(c.UserContext(), func(version string) bool {
+		return shared.IfNoneMatch(c, etag(version))
+	})
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}
-	// Метаданные авторов и интеграций могут измениться независимо от head sequence.
-	etag := fmt.Sprintf(`W/"sha256:%x"`, sha256.Sum256(raw))
-	c.Set(fiber.HeaderETag, etag)
+	c.Set(fiber.HeaderETag, etag(version))
 	c.Set(fiber.HeaderCacheControl, "private, no-cache")
 	c.Vary(middleware.WorkspaceHeader, fiber.HeaderAuthorization, fiber.HeaderCookie)
-	if shared.IfNoneMatch(c, etag) {
+	if raw == nil {
 		return c.Status(fiber.StatusNotModified).Send(nil)
 	}
 	c.Type("json")
@@ -109,13 +112,14 @@ func decodeArchiveCursor(value string) (int, error) {
 }
 
 type Handler struct {
-	usecase   UseCase
-	validator appvalidator.Validator
+	usecase    UseCase
+	validator  appvalidator.Validator
+	appVersion string
 }
 
 // NewHandler создаёт portable domain HTTP-обработчик.
-func NewHandler(usecase UseCase, validator appvalidator.Validator) *Handler {
-	return &Handler{usecase: usecase, validator: validator}
+func NewHandler(usecase UseCase, validator appvalidator.Validator, cfg *config.Config) *Handler {
+	return &Handler{usecase: usecase, validator: validator, appVersion: cfg.App.Version}
 }
 
 // Status возвращает версию последнего зафиксированного состояния домена.

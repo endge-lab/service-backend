@@ -27,7 +27,12 @@ func (s *UseCase) ExportWithOptions(ctx context.Context, options workspace_state
 	return encryptArtifact(raw, password)
 }
 
-// Live возвращает полный рабочий snapshot с локальными state-полями для Configurator.
+// Live возвращает полный рабочий snapshot с локальными state-полями.
 func (s *UseCase) Live(ctx context.Context) (json.RawMessage, error) {
 	return s.coordinator.ExportLive(ctx)
+}
+
+// ReadLive checks the current version before building the snapshot.
+func (s *UseCase) ReadLive(ctx context.Context, matches func(string) bool) (string, json.RawMessage, error) {
+	return s.coordinator.ReadLive(ctx, matches)
 }
