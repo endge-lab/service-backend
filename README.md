@@ -287,6 +287,11 @@ Backups доступны через `/api/v1/domain/backups`: manual backup пр
 всех доступных snapshots. Manual backups бессрочны; ранее созданные `pre_import`
 backups остаются доступными до истечения своего срока хранения.
 
+`GET /api/v1/domain` отдаёт текущий рабочий snapshot с `ETag` по содержимому JSON
+и `Cache-Control: private, no-cache`. Браузер может использовать сохранённый
+ответ после перепроверки. Совпадающий `If-None-Match` возвращает `304` без тела
+после проверки доступа к workspace. Отдельная настройка клиента не требуется.
+
 Последний release экспортируется через
 `GET /api/v1/releases/last/export`; по умолчанию это JSON, а
 `?download=true` возвращает attachment.
