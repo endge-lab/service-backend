@@ -28,6 +28,7 @@ type Repository interface {
 	ports.PortableRepository
 	ports.SnapshotRepository
 	ports.WorkspaceAdjunctRepository
+	LiveWorkspaceVersion(context.Context, string) (string, error)
 }
 
 // Coordinator координирует импорт и восстановление состояния рабочего пространства.

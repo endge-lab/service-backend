@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.31.1\n" +
+		"  version: 0.31.2\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -6579,7 +6579,7 @@ var openAPI3YAML = []byte(
 		"              schema:\n" +
 		"                type: string\n" +
 		"            ETag:\n" +
-		"              description: Контрольная сумма JSON рабочего snapshot\n" +
+		"              description: Версия рабочего snapshot\n" +
 		"              schema:\n" +
 		"                type: string\n" +
 		"            Vary:\n" +
@@ -6598,7 +6598,7 @@ var openAPI3YAML = []byte(
 		"              schema:\n" +
 		"                type: string\n" +
 		"            ETag:\n" +
-		"              description: Контрольная сумма JSON рабочего snapshot\n" +
+		"              description: Версия рабочего snapshot\n" +
 		"              schema:\n" +
 		"                type: string\n" +
 		"            Vary:\n" +

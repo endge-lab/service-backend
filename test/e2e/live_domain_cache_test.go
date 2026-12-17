@@ -25,7 +25,18 @@ func TestLiveDomainCache(t *testing.T) {
 	app := support.NewTestApp(t, database, cfg)
 	platform := support.TokenInput{Subject: "platform", Username: "platform", DisplayName: "Original name", Groups: []string{"endge-platform-admins"}}
 	adminHeaders := bearer(provider.Token(t, platform))
-	createWorkspace(t, app, adminHeaders, workspace)
+	integration := perform(t, app, http.MethodPost, "/api/v1/integrations", map[string]any{
+		"identity": "original-integration", "displayName": "Integration", "version": "1.0.0",
+	}, adminHeaders)
+	assertStatus(t, integration, http.StatusCreated)
+	integrationETag := integration.Header.Get("ETag")
+	integration.Body.Close()
+	createdWorkspace := perform(t, app, http.MethodPost, "/api/v1/workspaces", map[string]any{
+		"identity": workspace, "displayName": workspace, "dataMode": "development",
+		"installedIntegrations": []map[string]any{{"identity": "original-integration", "version": "1.0.0"}},
+	}, adminHeaders)
+	assertStatus(t, createdWorkspace, http.StatusCreated)
+	createdWorkspace.Body.Close()
 
 	viewerHeaders := workspaceHeaders(bearer(provider.Token(t, support.TokenInput{Subject: "viewer", Username: "viewer"})), workspace)
 	viewerID := currentUserID(t, app, viewerHeaders)
@@ -87,6 +98,42 @@ func TestLiveDomainCache(t *testing.T) {
 	}
 
 	viewerHeaders["If-None-Match"] = changedETag
+	renamed := perform(t, app, http.MethodPatch, "/api/v1/integrations/original-integration", map[string]any{
+		"identity": "renamed-integration",
+	}, withIfMatch(adminHeaders, integrationETag))
+	assertStatus(t, renamed, http.StatusOK)
+	renamed.Body.Close()
+	changedBinding := perform(t, app, http.MethodGet, endpoint, nil, viewerHeaders)
+	assertStatus(t, changedBinding, http.StatusOK)
+	bindingETag := assertCacheHeaders(changedBinding)
+	boundSnapshot := decodeObject(t, changedBinding)
+	bindings, ok := boundSnapshot["installedIntegrations"].([]any)
+	if !ok || len(bindings) != 1 {
+		t.Fatalf("installedIntegrations=%v, want renamed-integration", bindings)
+	}
+	binding, ok := bindings[0].(map[string]any)
+	if !ok || binding["identity"] != "renamed-integration" {
+		t.Fatalf("integration binding=%v, want renamed-integration", bindings[0])
+	}
+	if bindingETag == changedETag {
+		t.Fatal("integration rename reused the previous ETag")
+	}
+
+	viewerHeaders["If-None-Match"] = bindingETag
+	createdQuery := perform(t, app, http.MethodPost, "/api/v1/queries", map[string]any{
+		"identity": "live-cache-query", "displayName": "Query", "source": "query {}", "sourceVersion": 2,
+	}, workspaceHeaders(adminHeaders, workspace))
+	assertStatus(t, createdQuery, http.StatusCreated)
+	createdQuery.Body.Close()
+	changedDocuments := perform(t, app, http.MethodGet, endpoint, nil, viewerHeaders)
+	assertStatus(t, changedDocuments, http.StatusOK)
+	documentsETag := assertCacheHeaders(changedDocuments)
+	changedDocuments.Body.Close()
+	if documentsETag == bindingETag {
+		t.Fatal("document mutation reused the previous ETag")
+	}
+
+	viewerHeaders["If-None-Match"] = documentsETag
 	unauthenticated := cloneHeaders(viewerHeaders)
 	delete(unauthenticated, "Authorization")
 	denied := perform(t, app, http.MethodGet, endpoint, nil, unauthenticated)

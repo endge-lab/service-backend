@@ -10,6 +10,27 @@ import (
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 )
 
+// LiveWorkspaceVersion reads the snapshot inputs without loading document payloads.
+// The workspace head covers domain mutations. Actor profile edits and catalog
+// integration renames can affect the response without advancing that head.
+func (r *EndgeRepository) LiveWorkspaceVersion(ctx context.Context, workspaceID string) (string, error) {
+	const query = `
+		SELECT encode(sha256(convert_to(jsonb_build_array(
+			$2::integer, w.id, w.generation, w.head_sequence, w.revision,
+			head.id, w.updated_at, actors.version,
+			(SELECT jsonb_agg(jsonb_build_array(i.identity, wi.version, wi.configuration) ORDER BY i.identity)
+			 FROM workspace_integrations wi JOIN integrations i ON i.id = wi.integration_id
+			 WHERE wi.workspace_id = w.id)
+		)::text, 'UTF8')), 'hex')
+		FROM workspaces w
+		LEFT JOIN document_revisions head ON head.workspace_id = w.id AND head.workspace_sequence = w.head_sequence
+		CROSS JOIN live_snapshot_actor_version actors
+		WHERE w.id = $1`
+	var version string
+	err := r.executor(ctx).QueryRow(ctx, query, workspaceID, r.workspaceSchemaVersion).Scan(&version)
+	return version, repositoryError(err)
+}
+
 // ExportLiveWorkspace возвращает рабочее состояние workspace с локальными server state-полями.
 func (r *EndgeRepository) ExportLiveWorkspace(ctx context.Context, workspaceID string) (json.RawMessage, error) {
 	workspace, err := r.getWorkspaceByID(ctx, workspaceID)
