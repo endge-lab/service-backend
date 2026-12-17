@@ -256,6 +256,7 @@ func (t *tools) registerWriteTools(server *mcp.Server) {
 			revisionProperty(p)
 		}),
 	}, t.restoreRevision)
+	t.registerMoveTool(server)
 }
 
 func (t *tools) registerDeleteTool(server *mcp.Server) {

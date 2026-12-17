@@ -3,7 +3,6 @@ package document_move
 import (
 	"github.com/endge-lab/service-backend/internal/api/http/respond"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/shared"
-	"github.com/endge-lab/service-backend/internal/usecase/documents"
 	appvalidator "github.com/endge-lab/service-kit-go/pkg/validator"
 	"github.com/gofiber/fiber/v2"
 )
@@ -42,18 +41,7 @@ func (h *Handler) Move(c *fiber.Ctx) error {
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
-	input := documents.MoveDocumentsInput{
-		Documents:      make([]documents.MoveDocumentInput, 0, len(request.Documents)),
-		FolderIdentity: request.FolderIdentity,
-		Placement:      request.Placement,
-	}
-	for _, item := range request.Documents {
-		input.Documents = append(input.Documents, documents.MoveDocumentInput{
-			Collection: item.Collection, Identity: item.Identity, ExpectedRevision: item.ExpectedRevision,
-		})
-	}
-
-	result, err := h.usecase.MoveDocuments(c.UserContext(), input)
+	result, err := h.usecase.MoveDocuments(c.UserContext(), request.Input())
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}

@@ -17,6 +17,21 @@ type MoveRequest struct {
 	Placement      string                `json:"placement" validate:"required,oneof=frontend workspace" example:"workspace" enums:"frontend,workspace"`
 }
 
+// Input переводит проверенный REST DTO во вход массового переноса.
+func (request MoveRequest) Input() documents.MoveDocumentsInput {
+	input := documents.MoveDocumentsInput{
+		Documents:      make([]documents.MoveDocumentInput, 0, len(request.Documents)),
+		FolderIdentity: request.FolderIdentity,
+		Placement:      request.Placement,
+	}
+	for _, item := range request.Documents {
+		input.Documents = append(input.Documents, documents.MoveDocumentInput{
+			Collection: item.Collection, Identity: item.Identity, ExpectedRevision: item.ExpectedRevision,
+		})
+	}
+	return input
+}
+
 type MovedDocumentResponse struct {
 	Collection string         `json:"collection" example:"actions"`
 	Document   map[string]any `json:"document"`

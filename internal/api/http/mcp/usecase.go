@@ -84,6 +84,11 @@ type CommitUseCase interface {
 	Get(context.Context, string) (*entities.Commit, error)
 }
 
+// MoveUseCase атомарно переносит документы в одну папку (REST /api/v1/domain/documents/move).
+type MoveUseCase interface {
+	MoveDocuments(context.Context, documents.MoveDocumentsInput) (documents.MoveDocumentsResult, error)
+}
+
 // FacetUseCase — фасеты и документы фасетов; тот же use case обслуживает REST /api/v1/facets.
 type FacetUseCase interface {
 	List(context.Context, bool) ([]entities.Document, error)
@@ -114,6 +119,7 @@ type UseCases struct {
 	Revisions  RevisionUseCase
 	Commits    CommitUseCase
 	Facets     FacetUseCase
+	Moves      MoveUseCase
 	Documents  map[string]DocumentUseCase
 }
 
@@ -127,6 +133,7 @@ type ConcreteUseCases struct {
 	Revisions      *revisions.UseCase
 	Commits        *commits.UseCase
 	Facets         *facets.UseCase
+	Lifecycle      *documents.Lifecycle
 	Folders        *folders.UseCase
 	Types          *types.UseCase
 	Queries        *queries.UseCase
@@ -159,6 +166,7 @@ func BindUseCases(in ConcreteUseCases) UseCases {
 		Revisions:  in.Revisions,
 		Commits:    in.Commits,
 		Facets:     in.Facets,
+		Moves:      in.Lifecycle,
 		Documents: map[string]DocumentUseCase{
 			entities.CollectionFolders:        in.Folders,
 			entities.CollectionTypes:          in.Types,

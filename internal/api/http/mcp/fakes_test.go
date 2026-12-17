@@ -377,17 +377,35 @@ func (f *fakeFacets) RestoreDocumentRevision(ctx context.Context, facet, identit
 	return facetEntry(identity, expected+1), f.record(ctx, "RestoreDocumentRevision "+facet+" "+identity+" "+revisionID, true)
 }
 
+type fakeMoves struct {
+	calls []documents.MoveDocumentsInput
+}
+
+func (f *fakeMoves) MoveDocuments(_ context.Context, input documents.MoveDocumentsInput) (documents.MoveDocumentsResult, error) {
+	f.calls = append(f.calls, input)
+	result := documents.MoveDocumentsResult{}
+	for _, item := range input.Documents {
+		if item.ExpectedRevision != 1 {
+			return documents.MoveDocumentsResult{}, domainerrors.Conflict("revision_conflict", "Revision conflict")
+		}
+		result.Documents = append(result.Documents, documents.MovedDocument{Collection: item.Collection, Document: entities.Document{Identity: item.Identity, Revision: 2}})
+		result.Moved++
+	}
+	return result, nil
+}
+
 type fakes struct {
 	documents *fakeDocuments
 	commits   *fakeCommits
 	revisions *fakeRevisions
 	facets    *fakeFacets
+	moves     *fakeMoves
 }
 
 func newFakeUseCases() (UseCases, fakes) {
-	f := fakes{documents: newFakeDocuments(), commits: &fakeCommits{}, revisions: &fakeRevisions{}, facets: &fakeFacets{}}
+	f := fakes{documents: newFakeDocuments(), commits: &fakeCommits{}, revisions: &fakeRevisions{}, facets: &fakeFacets{}, moves: &fakeMoves{}}
 	return UseCases{
-		Session: fakeSession{}, Workspaces: fakeWorkspaces{}, Domain: fakeDomain{}, Revisions: f.revisions, Commits: f.commits, Facets: f.facets,
+		Session: fakeSession{}, Workspaces: fakeWorkspaces{}, Domain: fakeDomain{}, Revisions: f.revisions, Commits: f.commits, Facets: f.facets, Moves: f.moves,
 		Documents: map[string]DocumentUseCase{entities.CollectionQueries: f.documents},
 	}, f
 }
