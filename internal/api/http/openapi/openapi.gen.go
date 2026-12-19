@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.32.0\n" +
+		"  version: 0.33.0\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -12064,7 +12064,7 @@ var openAPI3YAML = []byte(
 		"    get:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Отдаёт module.js или module.css любого артефакта модуля администратору платформы, в том числе ещё не опубликованного.\n" +
+		"      description: Отдаёт module.js или module.css любого артефакта модуля администратору платформы, в том числе не используемого ресурсами.\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
 		"      summary: Файл кодового артефакта (администратор)\n" +
@@ -12116,10 +12116,10 @@ var openAPI3YAML = []byte(
 		"    get:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Коммиты модуля от новых к старым с автором, временем, операцией (publish, restore, transfer) и отметкой текущего опубликованного состояния.\n" +
+		"      description: \"Коммиты модуля от новых к старым с автором, временем, операцией (commit, restore, transfer) и отметкой последнего коммита. Коммит — точка в истории, а не шаг доставки: подписчики всегда видят текущее состояние.\"\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
-		"      summary: История публикаций модуля\n" +
+		"      summary: Коммиты модуля\n" +
 		"      operationId: listModuleCommits\n" +
 		"      parameters:\n" +
 		"        - description: Идентификатор модуля\n" +
@@ -12156,11 +12156,11 @@ var openAPI3YAML = []byte(
 		"    post:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Создаёт новый текущий коммит из черновика. Все подписанные рабочие пространства увидят его при следующем GET /api/v1/domain. Повтор без изменений возвращает текущий коммит с created=false. delivered перечисляет внутренние документы (collection:identity), нужные экспортам; без поля доставляются все документы.\n" +
+		"      description: \"Создаёт коммит — именованную точку истории с полным снимком текущего состояния. На подписчиков не влияет: они уже видят текущее состояние. Повтор без изменений после последнего коммита возвращает его с created=false.\"\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
-		"      summary: Опубликовать черновик модуля\n" +
-		"      operationId: publishModuleCommit\n" +
+		"      summary: Зафиксировать коммит модуля\n" +
+		"      operationId: createModuleCommit\n" +
 		"      parameters:\n" +
 		"        - description: Идентификатор модуля\n" +
 		"          name: identity\n" +
@@ -12168,7 +12168,7 @@ var openAPI3YAML = []byte(
 		"          required: true\n" +
 		"          schema:\n" +
 		"            type: string\n" +
-		"        - description: ETag черновика draft:<sequence>\n" +
+		"        - description: ETag модуля module:<changeSequence>\n" +
 		"          name: If-Match\n" +
 		"          in: header\n" +
 		"          required: true\n" +
@@ -12178,28 +12178,26 @@ var openAPI3YAML = []byte(
 		"        content:\n" +
 		"          application/json:\n" +
 		"            schema:\n" +
-		"              $ref: \"#/components/schemas/modules.PublishRequest\"\n" +
+		"              $ref: \"#/components/schemas/modules.CommitRequest\"\n" +
 		"            example:\n" +
-		"              delivered:\n" +
-		"                - queries:airports-source\n" +
 		"              message: Добавлен тип Airport\n" +
-		"        description: Сообщение и состав доставки\n" +
+		"        description: Сообщение коммита\n" +
 		"        required: true\n" +
 		"      responses:\n" +
 		"        \"200\":\n" +
-		"          description: Изменений нет, текущий коммит\n" +
+		"          description: Изменений нет, последний коммит\n" +
 		"          content:\n" +
 		"            \"*/*\":\n" +
 		"              schema:\n" +
-		"                $ref: \"#/components/schemas/modules.PublishResponse\"\n" +
+		"                $ref: \"#/components/schemas/modules.CommitResponse\"\n" +
 		"        \"201\":\n" +
 		"          description: Новый коммит\n" +
 		"          content:\n" +
 		"            \"*/*\":\n" +
 		"              schema:\n" +
-		"                $ref: \"#/components/schemas/modules.PublishResponse\"\n" +
+		"                $ref: \"#/components/schemas/modules.CommitResponse\"\n" +
 		"        \"409\":\n" +
-		"          description: Черновик изменился\n" +
+		"          description: Модуль изменился\n" +
 		"          content:\n" +
 		"            \"*/*\":\n" +
 		"              schema:\n" +
@@ -12254,7 +12252,7 @@ var openAPI3YAML = []byte(
 		"    post:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Публикует содержимое выбранного коммита новым текущим коммитом и приводит черновик к нему. Рабочие пространства и их коммиты не меняются.\n" +
+		"      description: \"Возвращает модуль к содержимому выбранного коммита: изменения записываются ревизиями, подписчики сразу видят восстановленное состояние, создаётся коммит restore. Ничего не теряется — восстановление можно отменить. Рабочие пространства и их коммиты не меняются.\"\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
 		"      summary: Восстановить содержимое коммита модуля\n" +
@@ -12272,7 +12270,7 @@ var openAPI3YAML = []byte(
 		"          required: true\n" +
 		"          schema:\n" +
 		"            type: string\n" +
-		"        - description: ETag черновика draft:<sequence>\n" +
+		"        - description: ETag модуля module:<changeSequence>\n" +
 		"          name: If-Match\n" +
 		"          in: header\n" +
 		"          required: true\n" +
@@ -12286,7 +12284,7 @@ var openAPI3YAML = []byte(
 		"              schema:\n" +
 		"                $ref: \"#/components/schemas/entities.ModuleCommit\"\n" +
 		"        \"409\":\n" +
-		"          description: Черновик изменился\n" +
+		"          description: Модуль изменился\n" +
 		"          content:\n" +
 		"            \"*/*\":\n" +
 		"              schema:\n" +
@@ -12356,7 +12354,7 @@ var openAPI3YAML = []byte(
 		"    patch:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Частичное изменение с проверкой ревизии документа. deleted=true/false удаляет или восстанавливает, exported меняет публичность. Черновик не влияет на подписчиков до публикации коммита.\n" +
+		"      description: Частичное изменение с проверкой ревизии документа. deleted=true/false удаляет или восстанавливает, exported меняет публичность. Изменение сразу видно подписанным рабочим пространствам и записывается ревизией в историю модуля.\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
 		"      summary: Изменить, удалить или восстановить документ модуля\n" +
@@ -12422,7 +12420,7 @@ var openAPI3YAML = []byte(
 		"    get:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Ревизии черновика документа, включая историю, перенесённую из рабочего пространства при «Вынести в модуль».\n" +
+		"      description: Ревизии документа модуля от новых к старым, включая историю, перенесённую из рабочего пространства при «Вынести в модуль».\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
 		"      summary: История документа модуля\n" +
@@ -12461,52 +12459,6 @@ var openAPI3YAML = []byte(
 		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"        \"404\":\n" +
 		"          description: Документ не найден\n" +
-		"          content:\n" +
-		"            \"*/*\":\n" +
-		"              schema:\n" +
-		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
-		"  \"/api/v1/modules/{identity}/draft\":\n" +
-		"    get:\n" +
-		"      security:\n" +
-		"        - BearerAuth: []\n" +
-		"      description: \"Редактируемое состояние модуля: папки, документы с Source, ресурсы, артефакты, текущий опубликованный коммит и признак неопубликованных изменений. Только администратор платформы в пользовательской сессии.\"\n" +
-		"      tags:\n" +
-		"        - Модули\n" +
-		"      summary: Черновик общего модуля\n" +
-		"      operationId: getModuleDraft\n" +
-		"      parameters:\n" +
-		"        - description: Идентификатор модуля\n" +
-		"          name: identity\n" +
-		"          in: path\n" +
-		"          required: true\n" +
-		"          schema:\n" +
-		"            type: string\n" +
-		"      responses:\n" +
-		"        \"200\":\n" +
-		"          description: Черновик\n" +
-		"          headers:\n" +
-		"            ETag:\n" +
-		"              description: Ревизия черновика draft:<sequence>\n" +
-		"              schema:\n" +
-		"                type: string\n" +
-		"          content:\n" +
-		"            \"*/*\":\n" +
-		"              schema:\n" +
-		"                $ref: \"#/components/schemas/entities.ModuleDraftState\"\n" +
-		"        \"401\":\n" +
-		"          description: Требуется аутентификация\n" +
-		"          content:\n" +
-		"            \"*/*\":\n" +
-		"              schema:\n" +
-		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
-		"        \"403\":\n" +
-		"          description: Требуется администратор платформы\n" +
-		"          content:\n" +
-		"            \"*/*\":\n" +
-		"              schema:\n" +
-		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
-		"        \"404\":\n" +
-		"          description: Модуль не найден\n" +
 		"          content:\n" +
 		"            \"*/*\":\n" +
 		"              schema:\n" +
@@ -12675,10 +12627,10 @@ var openAPI3YAML = []byte(
 		"    delete:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Удаляет ресурс из черновика. Подписчики продолжают видеть его до публикации нового коммита.\n" +
+		"      description: Удаляет ресурс из текущего состояния модуля. Удаление записывается ревизией и откатывается восстановлением ревизии или коммита.\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
-		"      summary: Удалить экспортируемый ресурс из черновика\n" +
+		"      summary: Удалить экспортируемый ресурс модуля\n" +
 		"      operationId: deleteModuleResource\n" +
 		"      parameters:\n" +
 		"        - description: Идентификатор модуля\n" +
@@ -12779,6 +12731,171 @@ var openAPI3YAML = []byte(
 		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"        \"428\":\n" +
 		"          description: Требуется заголовок If-Match\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"  \"/api/v1/modules/{identity}/revisions\":\n" +
+		"    get:\n" +
+		"      security:\n" +
+		"        - BearerAuth: []\n" +
+		"      description: Ревизии документов, папок и ресурсов модуля от новых к старым. committed=false — изменения после последнего коммита. after/upTo выбирают изменения одного коммита по changeSequence.\n" +
+		"      tags:\n" +
+		"        - Модули\n" +
+		"      summary: История изменений модуля\n" +
+		"      operationId: listModuleRevisions\n" +
+		"      parameters:\n" +
+		"        - description: Идентификатор модуля\n" +
+		"          name: identity\n" +
+		"          in: path\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: document, folder или resource\n" +
+		"          name: kind\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: Коллекция документа\n" +
+		"          name: type\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: ID сущности\n" +
+		"          name: entity\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: Только changeSequence больше значения\n" +
+		"          name: after\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: integer\n" +
+		"        - description: Только changeSequence не больше значения\n" +
+		"          name: upTo\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: integer\n" +
+		"        - description: Размер страницы\n" +
+		"          name: limit\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: integer\n" +
+		"            default: 50\n" +
+		"        - description: Смещение\n" +
+		"          name: offset\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: integer\n" +
+		"            default: 0\n" +
+		"      responses:\n" +
+		"        \"200\":\n" +
+		"          description: OK\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/modules.RevisionListResponse\"\n" +
+		"        \"403\":\n" +
+		"          description: Требуется администратор платформы\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"404\":\n" +
+		"          description: Модуль не найден\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"  \"/api/v1/modules/{identity}/revisions/{revision}/restore\":\n" +
+		"    post:\n" +
+		"      security:\n" +
+		"        - BearerAuth: []\n" +
+		"      description: Возвращает документ, папку или ресурс к состоянию выбранной ревизии, в том числе удалённую сущность. Восстановление записывается новой ревизией и сразу видно подписчикам.\n" +
+		"      tags:\n" +
+		"        - Модули\n" +
+		"      summary: Восстановить ревизию модуля\n" +
+		"      operationId: restoreModuleRevision\n" +
+		"      parameters:\n" +
+		"        - description: Идентификатор модуля\n" +
+		"          name: identity\n" +
+		"          in: path\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: ID ревизии\n" +
+		"          name: revision\n" +
+		"          in: path\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"        - description: ETag модуля module:<changeSequence>\n" +
+		"          name: If-Match\n" +
+		"          in: header\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"      responses:\n" +
+		"        \"201\":\n" +
+		"          description: Created\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/modules.RevisionRestoreResponse\"\n" +
+		"        \"409\":\n" +
+		"          description: Модуль изменился или имя занято\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"428\":\n" +
+		"          description: Требуется If-Match\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"  \"/api/v1/modules/{identity}/state\":\n" +
+		"    get:\n" +
+		"      security:\n" +
+		"        - BearerAuth: []\n" +
+		"      description: \"Живое состояние модуля: папки, документы с Source (включая внутренние), ресурсы, артефакты, последний коммит и признак изменений после него. Это же состояние сразу получают подписанные рабочие пространства (только доставляемые документы). Только администратор платформы в пользовательской сессии.\"\n" +
+		"      tags:\n" +
+		"        - Модули\n" +
+		"      summary: Текущее состояние общего модуля\n" +
+		"      operationId: getModuleState\n" +
+		"      parameters:\n" +
+		"        - description: Идентификатор модуля\n" +
+		"          name: identity\n" +
+		"          in: path\n" +
+		"          required: true\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"      responses:\n" +
+		"        \"200\":\n" +
+		"          description: Текущее состояние\n" +
+		"          headers:\n" +
+		"            ETag:\n" +
+		"              description: Счётчик изменений модуля module:<changeSequence>\n" +
+		"              schema:\n" +
+		"                type: string\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/entities.ModuleState\"\n" +
+		"        \"401\":\n" +
+		"          description: Требуется аутентификация\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"403\":\n" +
+		"          description: Требуется администратор платформы\n" +
+		"          content:\n" +
+		"            \"*/*\":\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
+		"        \"404\":\n" +
+		"          description: Модуль не найден\n" +
 		"          content:\n" +
 		"            \"*/*\":\n" +
 		"              schema:\n" +
@@ -19311,10 +19428,10 @@ var openAPI3YAML = []byte(
 		"    get:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Отдаёт module.js или module.css артефакта из опубликованного коммита модуля, подключённого к текущему рабочему пространству.\n" +
+		"      description: Отдаёт module.js или module.css артефакта, на который ссылается ресурс текущего состояния или коммита модуля, подключённого к текущему рабочему пространству.\n" +
 		"      tags:\n" +
 		"        - Модули рабочего пространства\n" +
-		"      summary: Файл опубликованного артефакта для подписчика\n" +
+		"      summary: Файл артефакта модуля для подписчика\n" +
 		"      operationId: getWorkspaceModuleAsset\n" +
 		"      parameters:\n" +
 		"        - description: Identity рабочего пространства\n" +
@@ -19357,7 +19474,7 @@ var openAPI3YAML = []byte(
 		"                type: string\n" +
 		"                format: binary\n" +
 		"        \"404\":\n" +
-		"          description: Нет такого опубликованного артефакта у подключённого модуля\n" +
+		"          description: Нет такого артефакта у подключённого модуля\n" +
 		"          content:\n" +
 		"            text/javascript:\n" +
 		"              schema:\n" +
@@ -19369,7 +19486,7 @@ var openAPI3YAML = []byte(
 		"    post:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Атомарно меняет владельца документов на модуль с сохранением id и истории, применяет переписанные ссылки зависимых документов, подключает модуль и публикует коммит модуля. Повтор с тем же requestId возвращает сохранённый результат.\n" +
+		"      description: Атомарно меняет владельца документов на модуль с сохранением id и истории, применяет переписанные ссылки зависимых документов, подключает модуль и фиксирует коммит transfer в истории модуля. Перенесённые документы сразу видны всем подписчикам. Повтор с тем же requestId возвращает сохранённый результат.\n" +
 		"      tags:\n" +
 		"        - Модули рабочего пространства\n" +
 		"      summary: Вынести документы в модуль\n" +
@@ -19398,7 +19515,7 @@ var openAPI3YAML = []byte(
 		"                  identity: Airport\n" +
 		"                  revision: 3\n" +
 		"                  type: types\n" +
-		"              expectedDraftSequence: 12\n" +
+		"              expectedChangeSequence: 12\n" +
 		"              requestId: 550e8400-e29b-41d4-a716-446655440000\n" +
 		"              rewrites:\n" +
 		"                - identity: airport-board\n" +
@@ -19465,7 +19582,7 @@ var openAPI3YAML = []byte(
 		"                  identity: Airport\n" +
 		"                  revision: 3\n" +
 		"                  type: types\n" +
-		"              expectedDraftSequence: 12\n" +
+		"              expectedChangeSequence: 12\n" +
 		"              requestId: 550e8400-e29b-41d4-a716-446655440000\n" +
 		"              rewrites:\n" +
 		"                - identity: airport-board\n" +
@@ -21854,12 +21971,12 @@ var openAPI3YAML = []byte(
 		"          type: string\n" +
 		"        modules:\n" +
 		"          description: >-\n" +
-		"            Modules is set only by the live /domain response: published state of the\n" +
+		"            Modules is set only by the live /domain response: the live state of the\n" +
 		"\n" +
 		"            subscribed shared modules. Portable exports never contain it.\n" +
 		"          type: array\n" +
 		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModulePublishedView\"\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleLiveView\"\n" +
 		"        schemaVersion:\n" +
 		"          description: Версия схемы переносимого снимка workspace (WORKSPACE_SCHEMA_VERSION backend).\n" +
 		"          type: integer\n" +
@@ -23683,12 +23800,12 @@ var openAPI3YAML = []byte(
 		"          type: string\n" +
 		"        modules:\n" +
 		"          description: >-\n" +
-		"            Modules is set only by the live /domain response: published state of the\n" +
+		"            Modules is set only by the live /domain response: the live state of the\n" +
 		"\n" +
 		"            subscribed shared modules. Portable exports never contain it.\n" +
 		"          type: array\n" +
 		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModulePublishedView\"\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleLiveView\"\n" +
 		"        schemaVersion:\n" +
 		"          description: Версия схемы переносимого снимка workspace (WORKSPACE_SCHEMA_VERSION backend).\n" +
 		"          type: integer\n" +
@@ -24576,13 +24693,13 @@ var openAPI3YAML = []byte(
 		"        identity:\n" +
 		"          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.\n" +
 		"          type: string\n" +
+		"        lastCommit:\n" +
+		"          description: 'Последний коммит истории модуля. На доставку не влияет: подписчики всегда видят текущее состояние.'\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.ModuleCommitRef\"\n" +
 		"        name:\n" +
 		"          description: Имя объекта для людей.\n" +
 		"          type: string\n" +
-		"        publishedCommit:\n" +
-		"          description: Текущий опубликованный коммит модуля; подписчики всегда следуют за ним.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.ModuleCommitRef\"\n" +
 		"        revision:\n" +
 		"          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'\n" +
 		"          type: integer\n" +
@@ -24592,13 +24709,16 @@ var openAPI3YAML = []byte(
 		"    entities.ModuleCommit:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
+		"        changeSequence:\n" +
+		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
+		"          type: integer\n" +
 		"        changes:\n" +
 		"          description: 'Изменения документов, вошедшие в коммит или восстановление: документ, операция, ревизии до и после.'\n" +
 		"          type: array\n" +
 		"          items:\n" +
 		"            $ref: \"#/components/schemas/entities.ModuleCommitChange\"\n" +
 		"        contentHash:\n" +
-		"          description: SHA-256 опубликованного содержимого модуля без служебных полей; совпадение означает повтор без изменений.\n" +
+		"          description: SHA-256 содержимого снимка модуля без служебных полей; совпадение означает коммит без изменений.\n" +
 		"          type: string\n" +
 		"        createdAt:\n" +
 		"          description: Время создания (RFC 3339, UTC). Заполняет сервер.\n" +
@@ -24608,11 +24728,8 @@ var openAPI3YAML = []byte(
 		"          allOf:\n" +
 		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
 		"        current:\n" +
-		"          description: Коммит является текущим опубликованным состоянием модуля.\n" +
+		"          description: Коммит является последним в истории модуля.\n" +
 		"          type: boolean\n" +
-		"        draftSequence:\n" +
-		"          description: Ревизия черновика модуля; ETag черновика имеет вид draft:<sequence>.\n" +
-		"          type: integer\n" +
 		"        id:\n" +
 		"          description: Серверный UUID записи. В путях документов используется identity, а не id.\n" +
 		"          type: string\n" +
@@ -24763,9 +24880,9 @@ var openAPI3YAML = []byte(
 		"          type: string\n" +
 		"        delivered:\n" +
 		"          description: >-\n" +
-		"            Delivered is set on published snapshots: the document is part of the runtime\n" +
+		"            Delivered marks documents of the runtime closure delivered to subscribers:\n" +
 		"\n" +
-		"            closure delivered to subscribers. Drafts never expose it to consumers.\n" +
+		"            exports and the internal documents they reference.\n" +
 		"          type: boolean\n" +
 		"        description:\n" +
 		"          description: Произвольное описание для людей.\n" +
@@ -24813,65 +24930,6 @@ var openAPI3YAML = []byte(
 		"        workspaceFolderIdentity:\n" +
 		"          description: identity папки в проекции workspace (свободные папки); независима от folderIdentity коллекции.\n" +
 		"          type: string\n" +
-		"    entities.ModuleDocumentRevision:\n" +
-		"      type: object\n" +
-		"      properties:\n" +
-		"        createdAt:\n" +
-		"          description: Время создания (RFC 3339, UTC). Заполняет сервер.\n" +
-		"          type: string\n" +
-		"        createdBy:\n" +
-		"          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
-		"        operation:\n" +
-		"          description: 'Операция над документом: create, update, delete или restore.'\n" +
-		"          type: string\n" +
-		"        originWorkspace:\n" +
-		"          description: Рабочее пространство, из которого документ перенесён вместе с историей.\n" +
-		"          type: string\n" +
-		"        revision:\n" +
-		"          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'\n" +
-		"          type: integer\n" +
-		"    entities.ModuleDraftState:\n" +
-		"      type: object\n" +
-		"      properties:\n" +
-		"        archived:\n" +
-		"          description: Признак архивного (скрытого из активного списка) объекта.\n" +
-		"          type: boolean\n" +
-		"        artifacts:\n" +
-		"          description: Загруженные кодовые артефакты модуля; одинаковые байты хранятся один раз.\n" +
-		"          type: array\n" +
-		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModuleArtifact\"\n" +
-		"        documents:\n" +
-		"          description: Документы по коллекциям.\n" +
-		"          type: array\n" +
-		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModuleDocument\"\n" +
-		"        draftSequence:\n" +
-		"          description: Ревизия черновика модуля; ETag черновика имеет вид draft:<sequence>.\n" +
-		"          type: integer\n" +
-		"        folders:\n" +
-		"          description: Дерево папок модуля; строка модуля служит корнем.\n" +
-		"          type: array\n" +
-		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModuleFolder\"\n" +
-		"        hasUnpublishedChanges:\n" +
-		"          description: Черновик отличается от текущего опубликованного коммита.\n" +
-		"          type: boolean\n" +
-		"        module:\n" +
-		"          description: Карточка модуля каталога.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.Module\"\n" +
-		"        publishedCommit:\n" +
-		"          description: Текущий опубликованный коммит модуля; подписчики всегда следуют за ним.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.ModuleCommit\"\n" +
-		"        resources:\n" +
-		"          description: 'Экспортируемые ресурсы модуля: рендереры и пресеты.'\n" +
-		"          type: array\n" +
-		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModuleResource\"\n" +
 		"    entities.ModuleExportSummary:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
@@ -24934,33 +24992,11 @@ var openAPI3YAML = []byte(
 		"        moduleIdentity:\n" +
 		"          description: Стабильный identity модуля.\n" +
 		"          type: string\n" +
-		"    entities.ModuleManifest:\n" +
-		"      type: object\n" +
-		"      properties:\n" +
-		"        contributes:\n" +
-		"          description: Опциональный список реализаций, предоставляемых версией модуля.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.ModuleContributions\"\n" +
-		"        formatVersion:\n" +
-		"          description: Версия структуры ZIP и manifest.\n" +
-		"          type: integer\n" +
-		"        hostApi:\n" +
-		"          description: Версия контракта модуля с хостом.\n" +
-		"          type: integer\n" +
-		"        identity:\n" +
-		"          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.\n" +
-		"          type: string\n" +
-		"        moduleCode:\n" +
-		"          description: Для формата 2 указывает наличие module.js.\n" +
-		"          type: boolean\n" +
-		"        version:\n" +
-		"          description: Версия.\n" +
-		"          type: string\n" +
-		"    entities.ModulePublishedArtifact:\n" +
+		"    entities.ModuleLiveArtifact:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
 		"        css:\n" +
-		"          description: Адрес module.css опубликованного артефакта.\n" +
+		"          description: Адрес module.css артефакта модуля.\n" +
 		"          type: string\n" +
 		"        hasCss:\n" +
 		"          description: Артефакт содержит module.css.\n" +
@@ -24969,18 +25005,18 @@ var openAPI3YAML = []byte(
 		"          description: Серверный UUID записи. В путях документов используется identity, а не id.\n" +
 		"          type: string\n" +
 		"        js:\n" +
-		"          description: Адрес module.js опубликованного артефакта.\n" +
+		"          description: Адрес module.js артефакта модуля.\n" +
 		"          type: string\n" +
 		"        sha256:\n" +
 		"          description: Контрольная сумма SHA-256 ZIP артефакта в hex.\n" +
 		"          type: string\n" +
-		"    entities.ModulePublishedResource:\n" +
+		"    entities.ModuleLiveResource:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
 		"        artifact:\n" +
 		"          description: Переносимый артефакт workspace (JSON экспорта или зашифрованный конверт) для построения плана импорта.\n" +
 		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.ModulePublishedArtifact\"\n" +
+		"            - $ref: \"#/components/schemas/entities.ModuleLiveArtifact\"\n" +
 		"        artifactId:\n" +
 		"          description: ID неизменяемого кодового артефакта модуля, который реализует ресурс.\n" +
 		"          type: string\n" +
@@ -25024,7 +25060,7 @@ var openAPI3YAML = []byte(
 		"          description: Кто последним изменил объект. Заполняет сервер.\n" +
 		"          allOf:\n" +
 		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
-		"    entities.ModulePublishedView:\n" +
+		"    entities.ModuleLiveView:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
 		"        archived:\n" +
@@ -25060,7 +25096,29 @@ var openAPI3YAML = []byte(
 		"          description: 'Экспортируемые ресурсы модуля: рендереры и пресеты.'\n" +
 		"          type: array\n" +
 		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModulePublishedResource\"\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleLiveResource\"\n" +
+		"    entities.ModuleManifest:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        contributes:\n" +
+		"          description: Опциональный список реализаций, предоставляемых версией модуля.\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.ModuleContributions\"\n" +
+		"        formatVersion:\n" +
+		"          description: Версия структуры ZIP и manifest.\n" +
+		"          type: integer\n" +
+		"        hostApi:\n" +
+		"          description: Версия контракта модуля с хостом.\n" +
+		"          type: integer\n" +
+		"        identity:\n" +
+		"          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.\n" +
+		"          type: string\n" +
+		"        moduleCode:\n" +
+		"          description: Для формата 2 указывает наличие module.js.\n" +
+		"          type: boolean\n" +
+		"        version:\n" +
+		"          description: Версия.\n" +
+		"          type: string\n" +
 		"    entities.ModuleRendererDescriptor:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
@@ -25116,6 +25174,95 @@ var openAPI3YAML = []byte(
 		"          description: Кто последним изменил объект. Заполняет сервер.\n" +
 		"          allOf:\n" +
 		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
+		"    entities.ModuleRevision:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        changeSequence:\n" +
+		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
+		"          type: integer\n" +
+		"        committed:\n" +
+		"          description: Ревизия входит в коммит; false — изменение после последнего коммита (уже видно подписчикам).\n" +
+		"          type: boolean\n" +
+		"        createdAt:\n" +
+		"          description: Время создания (RFC 3339, UTC). Заполняет сервер.\n" +
+		"          type: string\n" +
+		"        createdBy:\n" +
+		"          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
+		"        displayName:\n" +
+		"          description: Отображаемое имя для людей; не идентификатор.\n" +
+		"          type: string\n" +
+		"        entityId:\n" +
+		"          description: ID документа, папки или ресурса, к которому относится ревизия.\n" +
+		"          type: string\n" +
+		"        id:\n" +
+		"          description: Серверный UUID записи. В путях документов используется identity, а не id.\n" +
+		"          type: string\n" +
+		"        identity:\n" +
+		"          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.\n" +
+		"          type: string\n" +
+		"        kind:\n" +
+		"          description: Вид объекта.\n" +
+		"          type: string\n" +
+		"          example: document\n" +
+		"        operation:\n" +
+		"          description: 'Операция над документом: create, update, delete или restore.'\n" +
+		"          type: string\n" +
+		"          example: update\n" +
+		"        originWorkspace:\n" +
+		"          description: Рабочее пространство, из которого документ перенесён вместе с историей.\n" +
+		"          type: string\n" +
+		"        revision:\n" +
+		"          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'\n" +
+		"          type: integer\n" +
+		"        snapshot:\n" +
+		"          description: Полный снимок документа на момент ревизии (только при snapshot=true).\n" +
+		"          type: object\n" +
+		"        type:\n" +
+		"          description: Тип.\n" +
+		"          type: string\n" +
+		"          example: types\n" +
+		"    entities.ModuleState:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        archived:\n" +
+		"          description: Признак архивного (скрытого из активного списка) объекта.\n" +
+		"          type: boolean\n" +
+		"        artifacts:\n" +
+		"          description: Загруженные кодовые артефакты модуля; одинаковые байты хранятся один раз.\n" +
+		"          type: array\n" +
+		"          items:\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleArtifact\"\n" +
+		"        changeSequence:\n" +
+		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
+		"          type: integer\n" +
+		"        documents:\n" +
+		"          description: Документы по коллекциям.\n" +
+		"          type: array\n" +
+		"          items:\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleDocument\"\n" +
+		"        folders:\n" +
+		"          description: Дерево папок модуля; строка модуля служит корнем.\n" +
+		"          type: array\n" +
+		"          items:\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleFolder\"\n" +
+		"        hasUncommittedChanges:\n" +
+		"          description: После последнего коммита есть изменения. Подписчики их уже видят; коммит только отмечает точку в истории.\n" +
+		"          type: boolean\n" +
+		"        lastCommit:\n" +
+		"          description: 'Последний коммит истории модуля. На доставку не влияет: подписчики всегда видят текущее состояние.'\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.ModuleCommit\"\n" +
+		"        module:\n" +
+		"          description: Карточка модуля каталога.\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.Module\"\n" +
+		"        resources:\n" +
+		"          description: 'Экспортируемые ресурсы модуля: рендереры и пресеты.'\n" +
+		"          type: array\n" +
+		"          items:\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleResource\"\n" +
 		"    entities.ModuleTimelinePresetDescriptor:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
@@ -27109,6 +27256,61 @@ var openAPI3YAML = []byte(
 		"        total:\n" +
 		"          description: Общее количество элементов.\n" +
 		"          type: integer\n" +
+		"    modules.CommitRequest:\n" +
+		"      type: object\n" +
+		"      required:\n" +
+		"        - message\n" +
+		"      properties:\n" +
+		"        message:\n" +
+		"          description: Сообщение для человека.\n" +
+		"          type: string\n" +
+		"          maxLength: 2000\n" +
+		"          example: Добавлен тип Airport\n" +
+		"    modules.CommitResponse:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        changeSequence:\n" +
+		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
+		"          type: integer\n" +
+		"        changes:\n" +
+		"          description: 'Изменения документов, вошедшие в коммит или восстановление: документ, операция, ревизии до и после.'\n" +
+		"          type: array\n" +
+		"          items:\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleCommitChange\"\n" +
+		"        contentHash:\n" +
+		"          description: SHA-256 содержимого снимка модуля без служебных полей; совпадение означает коммит без изменений.\n" +
+		"          type: string\n" +
+		"        created:\n" +
+		"          description: Сколько назначений создано массовой операцией.\n" +
+		"          type: boolean\n" +
+		"        createdAt:\n" +
+		"          description: Время создания (RFC 3339, UTC). Заполняет сервер.\n" +
+		"          type: string\n" +
+		"        createdBy:\n" +
+		"          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
+		"        current:\n" +
+		"          description: Коммит является последним в истории модуля.\n" +
+		"          type: boolean\n" +
+		"        id:\n" +
+		"          description: Серверный UUID записи. В путях документов используется identity, а не id.\n" +
+		"          type: string\n" +
+		"        message:\n" +
+		"          description: Сообщение для человека.\n" +
+		"          type: string\n" +
+		"        operation:\n" +
+		"          description: 'Операция над документом: create, update, delete или restore.'\n" +
+		"          type: string\n" +
+		"        parentCommitId:\n" +
+		"          description: UUID предыдущего коммита workspace.\n" +
+		"          type: string\n" +
+		"        restoredFromId:\n" +
+		"          description: Коммит, содержимое которого восстановлено этим коммитом.\n" +
+		"          type: string\n" +
+		"        sequence:\n" +
+		"          description: Порядковый номер.\n" +
+		"          type: integer\n" +
 		"    modules.DetailResponse:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
@@ -27132,13 +27334,13 @@ var openAPI3YAML = []byte(
 		"        identity:\n" +
 		"          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.\n" +
 		"          type: string\n" +
+		"        lastCommit:\n" +
+		"          description: 'Последний коммит истории модуля. На доставку не влияет: подписчики всегда видят текущее состояние.'\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.ModuleCommitRef\"\n" +
 		"        name:\n" +
 		"          description: Имя объекта для людей.\n" +
 		"          type: string\n" +
-		"        publishedCommit:\n" +
-		"          description: Текущий опубликованный коммит модуля; подписчики всегда следуют за ним.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.ModuleCommitRef\"\n" +
 		"        revision:\n" +
 		"          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'\n" +
 		"          type: integer\n" +
@@ -27183,7 +27385,7 @@ var openAPI3YAML = []byte(
 		"          description: Элементы страницы списка.\n" +
 		"          type: array\n" +
 		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModuleDocumentRevision\"\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleRevision\"\n" +
 		"    modules.PatchRequest:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
@@ -27193,68 +27395,6 @@ var openAPI3YAML = []byte(
 		"        name:\n" +
 		"          description: Имя объекта для людей.\n" +
 		"          type: string\n" +
-		"    modules.PublishRequest:\n" +
-		"      type: object\n" +
-		"      required:\n" +
-		"        - message\n" +
-		"      properties:\n" +
-		"        delivered:\n" +
-		"          description: Внутренние документы collection:identity, которые доставляются подписчикам как замыкание экспортов; без поля доставляются все документы.\n" +
-		"          type: array\n" +
-		"          items:\n" +
-		"            type: string\n" +
-		"          example:\n" +
-		"            - queries:airports-source\n" +
-		"        message:\n" +
-		"          description: Сообщение для человека.\n" +
-		"          type: string\n" +
-		"          maxLength: 2000\n" +
-		"          example: Добавлен тип Airport\n" +
-		"    modules.PublishResponse:\n" +
-		"      type: object\n" +
-		"      properties:\n" +
-		"        changes:\n" +
-		"          description: 'Изменения документов, вошедшие в коммит или восстановление: документ, операция, ревизии до и после.'\n" +
-		"          type: array\n" +
-		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModuleCommitChange\"\n" +
-		"        contentHash:\n" +
-		"          description: SHA-256 опубликованного содержимого модуля без служебных полей; совпадение означает повтор без изменений.\n" +
-		"          type: string\n" +
-		"        created:\n" +
-		"          description: Сколько назначений создано массовой операцией.\n" +
-		"          type: boolean\n" +
-		"        createdAt:\n" +
-		"          description: Время создания (RFC 3339, UTC). Заполняет сервер.\n" +
-		"          type: string\n" +
-		"        createdBy:\n" +
-		"          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.\n" +
-		"          allOf:\n" +
-		"            - $ref: \"#/components/schemas/entities.Actor\"\n" +
-		"        current:\n" +
-		"          description: Коммит является текущим опубликованным состоянием модуля.\n" +
-		"          type: boolean\n" +
-		"        draftSequence:\n" +
-		"          description: Ревизия черновика модуля; ETag черновика имеет вид draft:<sequence>.\n" +
-		"          type: integer\n" +
-		"        id:\n" +
-		"          description: Серверный UUID записи. В путях документов используется identity, а не id.\n" +
-		"          type: string\n" +
-		"        message:\n" +
-		"          description: Сообщение для человека.\n" +
-		"          type: string\n" +
-		"        operation:\n" +
-		"          description: 'Операция над документом: create, update, delete или restore.'\n" +
-		"          type: string\n" +
-		"        parentCommitId:\n" +
-		"          description: UUID предыдущего коммита workspace.\n" +
-		"          type: string\n" +
-		"        restoredFromId:\n" +
-		"          description: Коммит, содержимое которого восстановлено этим коммитом.\n" +
-		"          type: string\n" +
-		"        sequence:\n" +
-		"          description: Порядковый номер.\n" +
-		"          type: integer\n" +
 		"    modules.ResourceRequest:\n" +
 		"      type: object\n" +
 		"      required:\n" +
@@ -27293,6 +27433,24 @@ var openAPI3YAML = []byte(
 		"          description: Отображаемое имя.\n" +
 		"          type: string\n" +
 		"          maxLength: 160\n" +
+		"    modules.RevisionListResponse:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        items:\n" +
+		"          description: Элементы страницы списка.\n" +
+		"          type: array\n" +
+		"          items:\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleRevision\"\n" +
+		"        total:\n" +
+		"          description: Общее количество элементов.\n" +
+		"          type: integer\n" +
+		"    modules.RevisionRestoreResponse:\n" +
+		"      type: object\n" +
+		"      properties:\n" +
+		"        revision:\n" +
+		"          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'\n" +
+		"          allOf:\n" +
+		"            - $ref: \"#/components/schemas/entities.ModuleRevision\"\n" +
 		"    modules.UsageResponse:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
@@ -27825,12 +27983,12 @@ var openAPI3YAML = []byte(
 		"          type: string\n" +
 		"        modules:\n" +
 		"          description: >-\n" +
-		"            Modules is set only by the live /domain response: published state of the\n" +
+		"            Modules is set only by the live /domain response: the live state of the\n" +
 		"\n" +
 		"            subscribed shared modules. Portable exports never contain it.\n" +
 		"          type: array\n" +
 		"          items:\n" +
-		"            $ref: \"#/components/schemas/entities.ModulePublishedView\"\n" +
+		"            $ref: \"#/components/schemas/entities.ModuleLiveView\"\n" +
 		"        schemaVersion:\n" +
 		"          description: Версия схемы переносимого снимка workspace (WORKSPACE_SCHEMA_VERSION backend).\n" +
 		"          type: integer\n" +
@@ -30322,8 +30480,8 @@ var openAPI3YAML = []byte(
 		"          type: array\n" +
 		"          items:\n" +
 		"            $ref: \"#/components/schemas/workspace_module.TransferDocument\"\n" +
-		"        expectedDraftSequence:\n" +
-		"          description: Ожидаемая ревизия черновика модуля для optimistic locking.\n" +
+		"        expectedChangeSequence:\n" +
+		"          description: Ожидаемый счётчик изменений модуля для optimistic locking.\n" +
 		"          type: integer\n" +
 		"          example: 12\n" +
 		"        message:\n" +

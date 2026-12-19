@@ -1210,7 +1210,7 @@ codes:
       - internal/usecase/workspaces/commands.go
   - code: if_match_invalid
     status: 400
-    defaultMessage: If-Match must be the module draft ETag
+    defaultMessage: If-Match must be the module ETag module:<changeSequence>
     otherMessages:
       - If-Match must contain a positive revision
     meaning: If-Match не содержит положительную revision.
@@ -1437,7 +1437,7 @@ codes:
   - code: module_commit_message_invalid
     status: 400
     defaultMessage: Commit message is required
-    meaning: У публикации нет сообщения коммита.
+    meaning: У коммита модуля нет сообщения.
     action: Передайте непустой message длиной до 2000 символов.
     sources:
       - internal/usecase/modules/content.go
@@ -1459,7 +1459,7 @@ codes:
     status: 404
     defaultMessage: Module, folder, document, resource or commit not found
     meaning: Модуль, его папка, документ, ресурс или коммит не найдены.
-    action: Перечитайте черновик GET /api/v1/modules/{identity}/draft или историю и используйте существующий identity.
+    action: Перечитайте состояние GET /api/v1/modules/{identity}/state или историю и используйте существующий identity.
     sources:
       - internal/usecase/modules/content.go
   - code: module_folder_cycle
@@ -1484,7 +1484,7 @@ codes:
     otherMessages:
       - Target folder must be an active folder of the module
     meaning: Родительская или целевая папка не является активной папкой этого же модуля.
-    action: Возьмите identity папки из черновика того же модуля или не передавайте поле, чтобы использовать корень модуля.
+    action: Возьмите identity папки из текущего состояния того же модуля или не передавайте поле, чтобы использовать корень модуля.
     sources:
       - internal/usecase/modules/content.go
       - internal/usecase/modules/transfer.go
@@ -1510,7 +1510,7 @@ codes:
   - code: module_platform_admin_required
     status: 403
     defaultMessage: Publishing modules requires a platform admin session
-    meaning: Изменять каталог и публиковать коммиты модулей может администратор платформы.
+    meaning: Изменять каталог, содержимое и историю модулей может администратор платформы.
     action: Используйте сессию администратора платформы.
     sources:
       - internal/usecase/modules/usecase.go
@@ -1571,8 +1571,19 @@ codes:
   - code: module_revision_conflict
     status: 409
     defaultMessage: Module content changed or conflicts with an existing name; reload and retry
-    meaning: Черновик, документ, папка или ресурс модуля изменились после чтения либо имя уже занято.
-    action: Перечитайте черновик модуля, сверьте изменения и повторите запрос с актуальным If-Match.
+    meaning: Модуль, его документ, папка или ресурс изменились после чтения либо имя уже занято.
+    action: Перечитайте состояние модуля, сверьте изменения и повторите запрос с актуальным If-Match.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_revision_invalid
+    status: 400
+    defaultMessage: Revision snapshot is not a module document
+    otherMessages:
+      - Revision snapshot is not a module folder
+      - Revision snapshot is not a module resource
+      - Unknown revision kind
+    meaning: Ревизия не относится к документу, папке или ресурсу модуля.
+    action: Возьмите id ревизии из GET /api/v1/modules/{identity}/revisions.
     sources:
       - internal/usecase/modules/content.go
   - code: module_transfer_name_conflict

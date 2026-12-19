@@ -102,8 +102,8 @@ func (h *Handler) usage(c *fiber.Ctx) error {
 	return c.JSON(UsageResponse{Items: items})
 }
 
-// @Summary Файл опубликованного артефакта для подписчика
-// @Description Отдаёт module.js или module.css артефакта из опубликованного коммита модуля, подключённого к текущему рабочему пространству.
+// @Summary Файл артефакта модуля для подписчика
+// @Description Отдаёт module.js или module.css артефакта, на который ссылается ресурс текущего состояния или коммита модуля, подключённого к текущему рабочему пространству.
 // @ID getWorkspaceModuleAsset
 // @Tags Модули рабочего пространства
 // @Produce text/javascript,text/css
@@ -112,7 +112,7 @@ func (h *Handler) usage(c *fiber.Ctx) error {
 // @Param artifact path string true "ID артефакта"
 // @Param file path string true "Файл" Enums(module.js,module.css)
 // @Success 200 {file} file "JavaScript или CSS"
-// @Failure 404 {object} shared.ErrorResponse "Нет такого опубликованного артефакта у подключённого модуля"
+// @Failure 404 {object} shared.ErrorResponse "Нет такого артефакта у подключённого модуля"
 // @Security BearerAuth
 // @Router /api/v1/workspace-modules/{identity}/artifacts/{artifact}/assets/{file} [get]
 func (h *Handler) asset(c *fiber.Ctx) error {
@@ -144,7 +144,7 @@ func (h *Handler) asset(c *fiber.Ctx) error {
 func (h *Handler) planTransfer(c *fiber.Ctx) error { return h.runTransfer(c, true) }
 
 // @Summary Вынести документы в модуль
-// @Description Атомарно меняет владельца документов на модуль с сохранением id и истории, применяет переписанные ссылки зависимых документов, подключает модуль и публикует коммит модуля. Повтор с тем же requestId возвращает сохранённый результат.
+// @Description Атомарно меняет владельца документов на модуль с сохранением id и истории, применяет переписанные ссылки зависимых документов, подключает модуль и фиксирует коммит transfer в истории модуля. Перенесённые документы сразу видны всем подписчикам. Повтор с тем же requestId возвращает сохранённый результат.
 // @ID transferToModule
 // @Tags Модули рабочего пространства
 // @Accept json

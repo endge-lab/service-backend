@@ -62,7 +62,7 @@ func TestSharedModulesEndToEnd(t *testing.T) {
 	assertErrorCode(t, perform(t, app, http.MethodPost, base+"/documents/auth-profiles", map[string]any{"identity": "secret", "displayName": "X"}, platform), http.StatusBadRequest, "module_collection_unsupported")
 	assertErrorCode(t, perform(t, app, http.MethodPost, base+"/documents/types", map[string]any{"identity": "a:b", "displayName": "X", "source": "defineType({})", "sourceVersion": 1}, platform), http.StatusBadRequest, "module_document_identity_invalid")
 	assertErrorCode(t, perform(t, app, http.MethodPost, base+"/documents/types", typeBody, platform), http.StatusConflict, "module_revision_conflict")
-	assertStatus(t, perform(t, app, http.MethodGet, base+"/draft", nil, viewer), http.StatusForbidden)
+	assertStatus(t, perform(t, app, http.MethodGet, base+"/state", nil, viewer), http.StatusForbidden)
 
 	// Optimistic locking on a document.
 	stale := cloneHeaders(platform)
@@ -74,23 +74,23 @@ func TestSharedModulesEndToEnd(t *testing.T) {
 	assertStatus(t, perform(t, app, http.MethodPut, base+"/resources/resource-load", preset, platform), http.StatusCreated)
 	assertErrorCode(t, perform(t, app, http.MethodPut, base+"/resources/bad-kind", map[string]any{"kind": "renderer", "contract": "timeline-preset", "label": "X"}, platform), http.StatusBadRequest, "module_resource_contract_invalid")
 
-	// --- Publish: delivered closure, idempotent repeat, draft guard ---
-	draft := perform(t, app, http.MethodGet, base+"/draft", nil, platform)
-	assertStatus(t, draft, http.StatusOK)
-	draftETag := draft.Header.Get("ETag")
-	if !decodeObject(t, draft)["hasUnpublishedChanges"].(bool) {
-		t.Fatal("new draft must have unpublished changes")
+	// --- Commit: a checkpoint of the live state, idempotent repeat, sequence guard ---
+	state := perform(t, app, http.MethodGet, base+"/state", nil, platform)
+	assertStatus(t, state, http.StatusOK)
+	sequenceETag := state.Header.Get("ETag")
+	if !decodeObject(t, state)["hasUncommittedChanges"].(bool) {
+		t.Fatal("a new module must have changes after the last (missing) commit")
 	}
 	publish := cloneHeaders(platform)
 	assertStatus(t, perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "x"}, publish), http.StatusPreconditionRequired)
-	publish["If-Match"] = draftETag
-	first := perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "Первая публикация", "delivered": []string{"queries:airports-source"}}, publish)
+	publish["If-Match"] = sequenceETag
+	first := perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "Первый коммит"}, publish)
 	assertStatus(t, first, http.StatusCreated)
 	firstCommit := stringField(t, decodeObject(t, first), "id")
-	repeat := perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "Повтор", "delivered": []string{"queries:airports-source"}}, publish)
+	repeat := perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "Повтор"}, publish)
 	assertStatus(t, repeat, http.StatusOK)
 	if value := decodeObject(t, repeat); value["created"].(bool) || value["id"] != firstCommit {
-		t.Fatal("repeating a publish without changes must return the current commit")
+		t.Fatal("repeating a commit without changes must return the last commit")
 	}
 
 	// --- Connect: workspace admin of own workspace only, revision guard, idempotent ---
@@ -138,25 +138,37 @@ func TestSharedModulesEndToEnd(t *testing.T) {
 		}
 	}
 
-	// ETag: 200 -> 304 -> publish without workspace write -> 200 with the new commit.
+	// ETag: 200 -> 304 -> module change without workspace write -> 200 with the live state.
 	initial := liveDomain(t, app, fixture.viewer, "")
 	etag := initial.response.Header.Get("ETag")
 	assertStatus(t, liveDomain(t, app, fixture.viewer, etag).response, http.StatusNotModified)
 	patch := cloneHeaders(platform)
 	patch["If-Match"] = `"1"`
 	assertStatus(t, perform(t, app, http.MethodPatch, base+"/documents/types/Airport", map[string]any{"displayName": "Аэропорт (ИКАО)"}, patch), http.StatusOK)
-	assertStatus(t, liveDomain(t, app, fixture.viewer, etag).response, http.StatusNotModified) // draft does not affect consumers
-	publish["If-Match"] = currentDraftETag(t, app, platform)
-	republished := perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "ИКАО", "delivered": []string{"queries:airports-source"}}, publish)
-	assertStatus(t, republished, http.StatusCreated)
-	secondCommit := stringField(t, decodeObject(t, republished), "id")
+	var changedETag string
 	for _, headers := range []map[string]string{fixture.viewer, adminB} {
 		updated := liveDomain(t, app, headers, etag)
 		assertStatus(t, updated.response, http.StatusOK)
+		changedETag = updated.response.Header.Get("ETag")
 		module := updated.body["modules"].([]any)[0].(map[string]any)
-		if module["commit"].(map[string]any)["id"] != secondCommit {
-			t.Fatal("subscribers must follow the new published commit without subscription changes")
+		airport := module["documents"].(map[string]any)["types"].([]any)[0].(map[string]any)
+		if airport["displayName"] != "Аэропорт (ИКАО)" {
+			t.Fatal("subscribers must see a module change at once, without a commit or subscription change")
 		}
+	}
+	uncommitted := decodeObject(t, perform(t, app, http.MethodGet, base+"/revisions?kind=document", nil, platform))
+	if items := arrayField(t, uncommitted, "items"); items[0].(map[string]any)["committed"].(bool) || items[0].(map[string]any)["operation"] != "update" {
+		t.Fatalf("the latest revision must be an uncommitted update: %v", items[0])
+	}
+	publish["If-Match"] = currentModuleETag(t, app, platform)
+	republished := perform(t, app, http.MethodPost, base+"/commits", map[string]any{"message": "ИКАО"}, publish)
+	assertStatus(t, republished, http.StatusCreated)
+	secondCommit := stringField(t, decodeObject(t, republished), "id")
+	// The commit only names the point: documents stay the same, the last commit reference moves.
+	afterCommit := liveDomain(t, app, fixture.viewer, changedETag)
+	assertStatus(t, afterCommit.response, http.StatusOK)
+	if afterCommit.body["modules"].([]any)[0].(map[string]any)["commit"].(map[string]any)["id"] != secondCommit {
+		t.Fatal("live view must reference the last commit")
 	}
 
 	// --- History: diff and restore as a new commit ---
@@ -166,7 +178,7 @@ func TestSharedModulesEndToEnd(t *testing.T) {
 		t.Fatalf("diff must contain only the changed type, got %v", changes)
 	}
 	restore := cloneHeaders(platform)
-	restore["If-Match"] = currentDraftETag(t, app, platform)
+	restore["If-Match"] = currentModuleETag(t, app, platform)
 	restored := perform(t, app, http.MethodPost, base+"/commits/"+firstCommit+"/restore", nil, restore)
 	assertStatus(t, restored, http.StatusCreated)
 	restoredBody := decodeObject(t, restored)
@@ -177,6 +189,28 @@ func TestSharedModulesEndToEnd(t *testing.T) {
 	if numberField(t, commits, "total") != 3 {
 		t.Fatalf("expected 3 commits, got %v", commits["total"])
 	}
+
+	// --- Revisions: every change is kept; a deleted resource comes back from its revision ---
+	resource := decodeObject(t, perform(t, app, http.MethodGet, base+"/state", nil, platform))["resources"].([]any)[0].(map[string]any)
+	removeResource := cloneHeaders(platform)
+	removeResource["If-Match"] = fmt.Sprintf(`"%d"`, int(resource["revision"].(float64)))
+	assertStatus(t, perform(t, app, http.MethodDelete, base+"/resources/resource-load", nil, removeResource), http.StatusOK)
+	if resources := decodeObject(t, perform(t, app, http.MethodGet, base+"/state", nil, platform))["resources"].([]any); len(resources) != 0 {
+		t.Fatal("deleted resource must leave the live state")
+	}
+	history := arrayField(t, decodeObject(t, perform(t, app, http.MethodGet, base+"/revisions?kind=resource&entity=resource-load", nil, platform)), "items")
+	if len(history) < 2 || history[0].(map[string]any)["operation"] != "delete" {
+		t.Fatalf("resource history must end with the delete: %v", history)
+	}
+	before := stringField(t, history[1].(map[string]any), "id")
+	restoreRevision := cloneHeaders(platform)
+	assertStatus(t, perform(t, app, http.MethodPost, base+"/revisions/"+before+"/restore", nil, restoreRevision), http.StatusPreconditionRequired)
+	restoreRevision["If-Match"] = currentModuleETag(t, app, platform)
+	assertStatus(t, perform(t, app, http.MethodPost, base+"/revisions/"+before+"/restore", nil, restoreRevision), http.StatusCreated)
+	if resources := decodeObject(t, perform(t, app, http.MethodGet, base+"/state", nil, platform))["resources"].([]any); len(resources) != 1 {
+		t.Fatal("restoring the revision before the delete must bring the resource back")
+	}
+	assertStatus(t, perform(t, app, http.MethodGet, base+"/revisions", nil, viewer), http.StatusForbidden)
 
 	// --- Workspace commit restore restores links, never the module ---
 	commitResponse := perform(t, app, http.MethodPost, "/api/v1/commits", map[string]any{"message": "с модулем", "expectedHeadSequence": headSequence(t, app, adminA)}, adminA)
@@ -190,7 +224,7 @@ func TestSharedModulesEndToEnd(t *testing.T) {
 	assertStatus(t, restoreCommit, http.StatusCreated)
 	afterRestore := liveDomain(t, app, adminA, "").body["modules"].([]any)
 	if len(afterRestore) != 1 || afterRestore[0].(map[string]any)["commit"].(map[string]any)["id"] != restoredBody["id"] {
-		t.Fatal("workspace restore must restore the link and keep the module at its current commit")
+		t.Fatal("workspace restore must restore the link and keep the module at its live state")
 	}
 
 	// --- Usage: visible workspaces only, connection without references is not a usage ---
@@ -241,7 +275,7 @@ func TestSharedModuleTransferIsAtomic(t *testing.T) {
 	// Rule already exists in the module: conflict must leave everything unchanged.
 	assertStatus(t, perform(t, app, http.MethodPost, base+"/documents/types", map[string]any{"identity": "Rule", "displayName": "Правило", "source": "defineType({})", "sourceVersion": 1}, platform), http.StatusCreated)
 	conflict := map[string]any{
-		"requestId": uuid.NewString(), "expectedDraftSequence": draftSequence(t, app, platform, base),
+		"requestId": uuid.NewString(), "expectedChangeSequence": changeSequence(t, app, platform, base),
 		"documents": []map[string]any{{"type": "types", "identity": "Station", "revision": 1, "exported": true}, {"type": "types", "identity": "Rule", "revision": 1, "exported": true}},
 		"rewrites":  []map[string]any{{"type": "compositions", "identity": "board", "revision": 1, "source": "defineComposition({ data: {} })"}},
 	}
@@ -253,12 +287,12 @@ func TestSharedModuleTransferIsAtomic(t *testing.T) {
 	}
 
 	// Workspace editor without platform admin session cannot transfer.
-	editorPlan := map[string]any{"requestId": uuid.NewString(), "expectedDraftSequence": draftSequence(t, app, platform, base), "documents": []map[string]any{{"type": "types", "identity": "Station", "revision": 1}}}
+	editorPlan := map[string]any{"requestId": uuid.NewString(), "expectedChangeSequence": changeSequence(t, app, platform, base), "documents": []map[string]any{{"type": "types", "identity": "Station", "revision": 1}}}
 	assertErrorCode(t, perform(t, app, http.MethodPost, "/api/v1/workspace-modules/slot-ui/transfers", editorPlan, fixture.workspaceAdmin), http.StatusForbidden, "module_platform_admin_required")
 
 	// Successful transfer: same id, carried history, rewrite and auto-connect.
 	request := map[string]any{
-		"requestId": uuid.NewString(), "expectedDraftSequence": draftSequence(t, app, platform, base),
+		"requestId": uuid.NewString(), "expectedChangeSequence": changeSequence(t, app, platform, base),
 		"documents": []map[string]any{{"type": "types", "identity": "Station", "revision": 1, "exported": true}},
 		"rewrites":  []map[string]any{{"type": "compositions", "identity": "board", "revision": 1, "source": "defineComposition({ data: { station: field(type('slot-ui:Station')) } })"}},
 	}
@@ -330,11 +364,11 @@ func TestSharedModuleArtifactsRequirePlatformSession(t *testing.T) {
 	assertErrorCode(t, perform(t, app, http.MethodPut, "/api/v1/modules/slot-ui/resources/mismatch", mismatch, platform), http.StatusBadRequest, "module_resource_contract_mismatch")
 
 	asset := "/api/v1/workspace-modules/slot-ui/artifacts/" + artifactID + "/assets/module.js"
-	assertStatus(t, perform(t, app, http.MethodGet, asset, nil, fixture.viewer), http.StatusNotFound) // not published, not connected
+	assertStatus(t, perform(t, app, http.MethodGet, asset, nil, fixture.viewer), http.StatusNotFound) // used by a resource, but the module is not connected
 	publish := cloneHeaders(platform)
-	publish["If-Match"] = currentDraftETagFor(t, app, platform, "slot-ui")
+	publish["If-Match"] = currentModuleETagFor(t, app, platform, "slot-ui")
 	assertStatus(t, perform(t, app, http.MethodPost, "/api/v1/modules/slot-ui/commits", map[string]any{"message": "Table"}, publish), http.StatusCreated)
-	assertStatus(t, perform(t, app, http.MethodGet, asset, nil, fixture.viewer), http.StatusNotFound) // published but not connected
+	assertStatus(t, perform(t, app, http.MethodGet, asset, nil, fixture.viewer), http.StatusNotFound) // committed, still not connected
 	connect(t, app, fixture.workspaceAdmin, "slot-ui")
 	served := perform(t, app, http.MethodGet, asset, nil, fixture.viewer)
 	assertStatus(t, served, http.StatusOK)
@@ -402,20 +436,20 @@ func disconnect(t *testing.T, app *fiber.App, headers map[string]string, module 
 	assertStatus(t, perform(t, app, http.MethodDelete, "/api/v1/workspace-modules/"+module, nil, request), http.StatusOK)
 }
 
-func currentDraftETag(t *testing.T, app *fiber.App, headers map[string]string) string {
-	return currentDraftETagFor(t, app, headers, "vocabs-service")
+func currentModuleETag(t *testing.T, app *fiber.App, headers map[string]string) string {
+	return currentModuleETagFor(t, app, headers, "vocabs-service")
 }
 
-func currentDraftETagFor(t *testing.T, app *fiber.App, headers map[string]string, module string) string {
+func currentModuleETagFor(t *testing.T, app *fiber.App, headers map[string]string, module string) string {
 	t.Helper()
-	response := perform(t, app, http.MethodGet, "/api/v1/modules/"+module+"/draft", nil, headers)
+	response := perform(t, app, http.MethodGet, "/api/v1/modules/"+module+"/state", nil, headers)
 	assertStatus(t, response, http.StatusOK)
 	return response.Header.Get("ETag")
 }
 
-func draftSequence(t *testing.T, app *fiber.App, headers map[string]string, base string) int {
+func changeSequence(t *testing.T, app *fiber.App, headers map[string]string, base string) int {
 	t.Helper()
-	return numberField(t, decodeObject(t, perform(t, app, http.MethodGet, base+"/draft", nil, headers)), "draftSequence")
+	return numberField(t, decodeObject(t, perform(t, app, http.MethodGet, base+"/state", nil, headers)), "changeSequence")
 }
 
 func artifactZIP(t *testing.T, identity string) []byte {

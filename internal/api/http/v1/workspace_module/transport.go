@@ -35,12 +35,12 @@ type TransferRewrite struct {
 
 // TransferRequest is the confirmed transfer plan.
 type TransferRequest struct {
-	RequestID     string             `json:"requestId" format:"uuid"`
-	ExpectedDraft int64              `json:"expectedDraftSequence" example:"12"`
-	TargetFolder  *string            `json:"targetFolder,omitempty" example:"airports"`
-	Message       string             `json:"message,omitempty"`
-	Documents     []TransferDocument `json:"documents"`
-	Rewrites      []TransferRewrite  `json:"rewrites"`
+	RequestID        string             `json:"requestId" format:"uuid"`
+	ExpectedSequence int64              `json:"expectedChangeSequence" example:"12"`
+	TargetFolder     *string            `json:"targetFolder,omitempty" example:"airports"`
+	Message          string             `json:"message,omitempty"`
+	Documents        []TransferDocument `json:"documents"`
+	Rewrites         []TransferRewrite  `json:"rewrites"`
 }
 
 // TransferResponse is the transfer result; dryRun=true for /plan.

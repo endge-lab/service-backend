@@ -22,8 +22,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Content owns module documents, folders, resources, artifacts, publication,
-// module history, workspace links, usage and owner transfer. Catalog metadata and
+// Content owns module documents, folders, resources, artifacts, the live state,
+// module history (revisions and commits), workspace links, usage and owner transfer. Catalog metadata and
 // legacy SemVer ZIP versions stay in UseCase.
 type Content struct {
 	catalog   ports.ModuleRepository
@@ -92,22 +92,23 @@ func (c *Content) CreateEmpty(ctx context.Context, value entities.Module) (entit
 	return saved, catalogError(err)
 }
 
-// State returns the editable draft of a module (platform admin only).
-func (c *Content) State(ctx context.Context, identity string) (entities.ModuleDraftState, error) {
+// State returns the live state of a module with internal documents (platform admin only).
+// Subscribed workspaces receive the same state at once (delivered documents only).
+func (c *Content) State(ctx context.Context, identity string) (entities.ModuleState, error) {
 	if _, err := requirePublisher(ctx); err != nil {
-		return entities.ModuleDraftState{}, err
+		return entities.ModuleState{}, err
 	}
 	module, err := c.catalog.GetModule(ctx, identity)
 	if err != nil {
-		return entities.ModuleDraftState{}, contentError(err)
+		return entities.ModuleState{}, contentError(err)
 	}
-	var result entities.ModuleDraftState
+	var result entities.ModuleState
 	err = c.tx.WithinReadTransaction(ctx, func(ctx context.Context) error {
-		sequence, publishedID, txErr := c.content.LockModuleRead(ctx, module.ID)
+		sequence, headID, txErr := c.content.LockModuleRead(ctx, module.ID)
 		if txErr != nil {
 			return txErr
 		}
-		draft, txErr := c.draftSnapshot(ctx, module.ID, nil)
+		current, txErr := c.currentSnapshot(ctx, module)
 		if txErr != nil {
 			return txErr
 		}
@@ -115,41 +116,43 @@ func (c *Content) State(ctx context.Context, identity string) (entities.ModuleDr
 		if txErr != nil {
 			return txErr
 		}
-		var published *entities.ModuleCommit
-		hasChanges := len(draft.Documents)+len(draft.Folders)+len(draft.Resources) > 0
-		if publishedID != nil {
-			commit, commitErr := c.content.GetModuleCommit(ctx, module.ID, *publishedID, false)
+		var head *entities.ModuleCommit
+		hasChanges := sequence > 0
+		if headID != nil {
+			commit, commitErr := c.content.GetModuleCommit(ctx, module.ID, *headID, false)
 			if commitErr != nil {
 				return commitErr
 			}
-			published = &commit
-			hasChanges = contentHash(draft) != commit.ContentHash
+			head = &commit
+			hasChanges = sequence > commit.ChangeSequence && contentHash(current) != commit.ContentHash
 		}
-		result = entities.ModuleDraftState{
-			Module: module, Archived: module.DeletedAt != nil, DraftSequence: sequence,
-			PublishedCommit: published, HasUnpublishedChanges: hasChanges,
-			Folders: draft.Folders, Documents: draft.Documents, Resources: draft.Resources, Artifacts: artifacts,
+		result = entities.ModuleState{
+			Module: module, Archived: module.DeletedAt != nil, ChangeSequence: sequence,
+			LastCommit: head, HasUncommittedChanges: hasChanges,
+			Folders: current.Folders, Documents: current.Documents, Resources: current.Resources, Artifacts: artifacts,
 		}
 		return nil
 	})
 	return result, contentError(err)
 }
 
-func (c *Content) draftSnapshot(ctx context.Context, moduleID string, delivered map[string]bool) (entities.ModuleCommitSnapshot, error) {
-	folders, err := c.content.ListModuleFolders(ctx, moduleID, false)
+// currentSnapshot reads the live state; Delivered marks documents that reach subscribers.
+func (c *Content) currentSnapshot(ctx context.Context, module entities.Module) (entities.ModuleCommitSnapshot, error) {
+	folders, err := c.content.ListModuleFolders(ctx, module.ID, false)
 	if err != nil {
 		return entities.ModuleCommitSnapshot{}, err
 	}
-	docs, err := c.content.ListModuleDocuments(ctx, moduleID, false)
+	docs, err := c.content.ListModuleDocuments(ctx, module.ID, false)
 	if err != nil {
 		return entities.ModuleCommitSnapshot{}, err
 	}
-	resources, err := c.content.ListModuleResources(ctx, moduleID, false)
+	resources, err := c.content.ListModuleResources(ctx, module.ID, false)
 	if err != nil {
 		return entities.ModuleCommitSnapshot{}, err
 	}
+	delivered := deliveredKeys(module.Identity, docs)
 	for index := range docs {
-		value := delivered == nil || docs[index].Exported || delivered[docs[index].Type+":"+docs[index].Identity]
+		value := delivered[docs[index].Type+":"+docs[index].Identity]
 		docs[index].Delivered = &value
 	}
 	return entities.ModuleCommitSnapshot{Folders: folders, Documents: docs, Resources: resources}, nil
@@ -218,18 +221,18 @@ func canonicalAny(raw json.RawMessage) any {
 	return value
 }
 
-// mutateDraft runs fn under the module lock with the draft revision guard and advances the draft sequence.
-func (c *Content) mutateDraft(ctx context.Context, moduleID string, expectedDraft *int64, fn func(context.Context, int64) error) (int64, error) {
+// mutate runs fn under the module lock with the optional sequence guard and advances the change sequence.
+func (c *Content) mutate(ctx context.Context, moduleID string, expectedSequence *int64, fn func(context.Context, int64) error) (int64, error) {
 	var sequence int64
 	err := c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		current, _, err := c.content.LockModule(ctx, moduleID)
 		if err != nil {
 			return err
 		}
-		if expectedDraft != nil && *expectedDraft != current {
+		if expectedSequence != nil && *expectedSequence != current {
 			return ports.ErrModuleConflict
 		}
-		if sequence, err = c.content.BumpModuleDraft(ctx, moduleID, &current); err != nil {
+		if sequence, err = c.content.BumpModuleSequence(ctx, moduleID, &current); err != nil {
 			return err
 		}
 		return fn(ctx, sequence)
@@ -237,10 +240,93 @@ func (c *Content) mutateDraft(ctx context.Context, moduleID string, expectedDraf
 	return sequence, contentError(err)
 }
 
+// record appends one revision with the full snapshot of the changed entity.
+func (c *Content) record(ctx context.Context, moduleID string, value entities.ModuleRevision, snapshot any, actor string) error {
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	value.Snapshot, value.CreatedBy = raw, entities.Actor{ID: actor}
+	return c.content.InsertModuleRevision(ctx, moduleID, value)
+}
+
 func (c *Content) recordDocument(ctx context.Context, moduleID string, document entities.ModuleDocument, sequence int64, operation string, origin *string, actor string) error {
-	raw, _ := json.Marshal(document)
-	sum := sha256.Sum256(raw)
-	return c.content.InsertModuleDocumentRevision(ctx, moduleID, document, sequence, operation, origin, raw, hex.EncodeToString(sum[:]), actor)
+	return c.record(ctx, moduleID, entities.ModuleRevision{
+		ChangeSequence: sequence, Kind: "document", Type: document.Type, EntityID: document.ID, Identity: document.Identity,
+		DisplayName: document.DisplayName, Revision: document.Revision, Operation: operation, OriginWorkspace: origin,
+	}, document, actor)
+}
+
+func (c *Content) recordFolder(ctx context.Context, moduleID string, folder entities.ModuleFolder, sequence int64, operation, actor string) error {
+	return c.record(ctx, moduleID, entities.ModuleRevision{
+		ChangeSequence: sequence, Kind: "folder", EntityID: folder.ID, Identity: folder.Identity,
+		DisplayName: folder.DisplayName, Revision: folder.Revision, Operation: operation,
+	}, folder, actor)
+}
+
+func (c *Content) recordResource(ctx context.Context, moduleID string, resource entities.ModuleResource, sequence int64, operation, actor string) error {
+	return c.record(ctx, moduleID, entities.ModuleRevision{
+		ChangeSequence: sequence, Kind: "resource", EntityID: resource.ID, Identity: resource.ID,
+		DisplayName: resource.Label, Revision: resource.Revision, Operation: operation,
+	}, resource, actor)
+}
+
+// folderChildren lists the direct children of a folder as revision keys.
+func (c *Content) folderChildren(ctx context.Context, moduleID, folder string) ([]entities.ModuleRevision, error) {
+	result := []entities.ModuleRevision{}
+	folders, err := c.content.ListModuleFolders(ctx, moduleID, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range folders {
+		if item.ParentIdentity != nil && *item.ParentIdentity == folder {
+			result = append(result, entities.ModuleRevision{Kind: "folder", Identity: item.Identity})
+		}
+	}
+	docs, err := c.content.ListModuleDocuments(ctx, moduleID, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range docs {
+		if item.FolderIdentity != nil && *item.FolderIdentity == folder {
+			result = append(result, entities.ModuleRevision{Kind: "document", Type: item.Type, Identity: item.Identity})
+		}
+	}
+	resources, err := c.content.ListModuleResources(ctx, moduleID, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range resources {
+		if item.FolderIdentity != nil && *item.FolderIdentity == folder {
+			result = append(result, entities.ModuleRevision{Kind: "resource", Identity: item.ID})
+		}
+	}
+	return result, nil
+}
+
+// recordCurrent re-reads an entity and records its current state.
+func (c *Content) recordCurrent(ctx context.Context, module entities.Module, key entities.ModuleRevision, sequence int64, operation, actor string) error {
+	switch key.Kind {
+	case "folder":
+		folder, err := c.content.GetModuleFolder(ctx, module.ID, key.Identity)
+		if err != nil {
+			return err
+		}
+		return c.recordFolder(ctx, module.ID, folder, sequence, operation, actor)
+	case "resource":
+		resource, err := c.content.GetModuleResource(ctx, module.ID, key.Identity)
+		if err != nil {
+			return err
+		}
+		return c.recordResource(ctx, module.ID, resource, sequence, operation, actor)
+	default:
+		document, err := c.content.GetModuleDocument(ctx, module.ID, key.Type, key.Identity)
+		if err != nil {
+			return err
+		}
+		document.ModuleIdentity = module.Identity
+		return c.recordDocument(ctx, module.ID, document, sequence, operation, nil, actor)
+	}
 }
 
 // CreateDocument creates a module document with the workspace document contract.
@@ -264,7 +350,7 @@ func (c *Content) CreateDocument(ctx context.Context, identity, kind string, raw
 	}
 	value := entities.ModuleDocument{Document: base, ModuleIdentity: module.Identity, Exported: exported}
 	var result entities.ModuleDocument
-	_, err = c.mutateDraft(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
 		folderID, txErr := c.content.ResolveModuleFolder(ctx, module.ID, value.FolderIdentity)
 		if txErr != nil {
 			return txErr
@@ -292,7 +378,7 @@ func (c *Content) PatchDocument(ctx context.Context, identity, kind, documentIde
 		return entities.ModuleDocument{}, shared.PreconditionRequired()
 	}
 	var result entities.ModuleDocument
-	_, err = c.mutateDraft(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
 		existing, txErr := c.content.GetModuleDocument(ctx, module.ID, kind, documentIdentity)
 		if txErr != nil {
 			return txErr
@@ -339,8 +425,8 @@ func (c *Content) PatchDocument(ctx context.Context, identity, kind, documentIde
 	return result, err
 }
 
-// DocumentHistory lists draft revisions of a module document, including carried-over workspace history.
-func (c *Content) DocumentHistory(ctx context.Context, identity, kind, documentIdentity string) ([]entities.ModuleDocumentRevision, error) {
+// DocumentHistory lists revisions of a module document, including carried-over workspace history.
+func (c *Content) DocumentHistory(ctx context.Context, identity, kind, documentIdentity string) ([]entities.ModuleRevision, error) {
 	if _, err := requirePublisher(ctx); err != nil {
 		return nil, err
 	}
@@ -352,7 +438,8 @@ func (c *Content) DocumentHistory(ctx context.Context, identity, kind, documentI
 	if err != nil {
 		return nil, contentError(err)
 	}
-	return c.content.ListModuleDocumentRevisions(ctx, module.ID, kind, document.ID, 200)
+	items, _, err := c.content.ListModuleRevisions(ctx, module.ID, entities.ModuleRevisionFilter{Kind: "document", Type: kind, EntityID: document.ID, Limit: 200})
+	return items, err
 }
 
 // SaveFolder creates (expected=0) or updates a module folder. Moving or renaming a
@@ -367,7 +454,9 @@ func (c *Content) SaveFolder(ctx context.Context, identity string, value entitie
 		return value, domainerrors.InvalidInput("module_folder_invalid", "Folder identity and displayName are required")
 	}
 	var result entities.ModuleFolder
-	_, err = c.mutateDraft(ctx, module.ID, nil, func(ctx context.Context, _ int64) error {
+	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+		operation := "create"
+		var moved []entities.ModuleRevision
 		parentID, txErr := c.content.ResolveModuleFolder(ctx, module.ID, value.ParentIdentity)
 		if txErr != nil {
 			return domainerrors.InvalidInput("module_folder_parent_invalid", "Parent folder must be an active folder of the same module")
@@ -399,12 +488,17 @@ func (c *Content) SaveFolder(ctx context.Context, identity string, value entitie
 					return domainerrors.InvalidInput("module_folder_cycle", "Folder parent would create a cycle")
 				}
 			}
+			operation = "update"
 			if deleted {
+				operation = "delete"
 				now := time.Now().UTC()
 				value.DeletedAt = &now
 				oldParent, resolveErr := c.content.ResolveModuleFolder(ctx, module.ID, existing.ParentIdentity)
 				if resolveErr != nil {
 					return resolveErr
+				}
+				if moved, txErr = c.folderChildren(ctx, module.ID, existing.Identity); txErr != nil {
+					return txErr
 				}
 				if moveErr := c.content.MoveModuleFolderChildren(ctx, module.ID, existing.ID, oldParent, actor); moveErr != nil {
 					return moveErr
@@ -412,8 +506,19 @@ func (c *Content) SaveFolder(ctx context.Context, identity string, value entitie
 				parentID = oldParent
 			}
 		}
-		result, txErr = c.content.UpsertModuleFolder(ctx, module.ID, value, parentID, expected)
-		return txErr
+		if result, txErr = c.content.UpsertModuleFolder(ctx, module.ID, value, parentID, expected); txErr != nil {
+			return txErr
+		}
+		if txErr = c.recordFolder(ctx, module.ID, result, sequence, operation, actor); txErr != nil {
+			return txErr
+		}
+		// Children moved up by a folder deletion are part of the same change.
+		for _, child := range moved {
+			if txErr = c.recordCurrent(ctx, module, child, sequence, "update", actor); txErr != nil {
+				return txErr
+			}
+		}
+		return nil
 	})
 	return result, err
 }
@@ -430,8 +535,10 @@ func (c *Content) SaveResource(ctx context.Context, identity string, value entit
 		}
 	}
 	var result entities.ModuleResource
-	_, err = c.mutateDraft(ctx, module.ID, nil, func(ctx context.Context, _ int64) error {
+	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+		operation := "create"
 		if expected > 0 {
+			operation = "update"
 			existing, getErr := c.content.GetModuleResource(ctx, module.ID, value.ID)
 			if getErr != nil {
 				return getErr
@@ -440,6 +547,7 @@ func (c *Content) SaveResource(ctx context.Context, identity string, value entit
 				return ports.ErrModuleConflict
 			}
 			if deleted {
+				operation = "delete"
 				now := time.Now().UTC()
 				existing.DeletedAt = &now
 				value = existing
@@ -455,8 +563,10 @@ func (c *Content) SaveResource(ctx context.Context, identity string, value entit
 			}
 		}
 		var txErr error
-		result, txErr = c.content.SaveModuleResource(ctx, module.ID, value, expected, actor)
-		return txErr
+		if result, txErr = c.content.SaveModuleResource(ctx, module.ID, value, expected, actor); txErr != nil {
+			return txErr
+		}
+		return c.recordResource(ctx, module.ID, result, sequence, operation, actor)
 	})
 	return result, err
 }
@@ -505,9 +615,10 @@ func validateResource(value *entities.ModuleResource) error {
 	return nil
 }
 
-// Publish creates a new current commit from the draft. A repeated publish without
-// changes is idempotent and returns the current commit with created=false.
-func (c *Content) Publish(ctx context.Context, identity string, expectedDraft int64, message string, delivered []string) (entities.ModuleCommit, bool, error) {
+// Commit records a named checkpoint with a full snapshot of the live state.
+// Subscribers are not affected: they already see the live state. A repeated
+// commit without changes since the last one returns it with created=false.
+func (c *Content) Commit(ctx context.Context, identity string, expectedSequence int64, message string) (entities.ModuleCommit, bool, error) {
 	module, actor, err := c.editableModule(ctx, identity)
 	if err != nil {
 		return entities.ModuleCommit{}, false, err
@@ -516,30 +627,23 @@ func (c *Content) Publish(ctx context.Context, identity string, expectedDraft in
 	if message == "" || utf8.RuneCountInString(message) > 2000 {
 		return entities.ModuleCommit{}, false, domainerrors.InvalidInput("module_commit_message_invalid", "Commit message is required")
 	}
-	var deliveredSet map[string]bool
-	if delivered != nil {
-		deliveredSet = map[string]bool{}
-		for _, item := range delivered {
-			deliveredSet[item] = true
-		}
-	}
 	var result entities.ModuleCommit
 	created := false
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, publishedID, txErr := c.content.LockModule(ctx, module.ID)
+		current, headID, txErr := c.content.LockModule(ctx, module.ID)
 		if txErr != nil {
 			return txErr
 		}
-		if current != expectedDraft {
+		if current != expectedSequence {
 			return ports.ErrModuleConflict
 		}
-		snapshot, txErr := c.draftSnapshot(ctx, module.ID, deliveredSet)
+		snapshot, txErr := c.currentSnapshot(ctx, module)
 		if txErr != nil {
 			return txErr
 		}
 		hash := contentHash(snapshot)
-		if publishedID != nil {
-			existing, getErr := c.content.GetModuleCommit(ctx, module.ID, *publishedID, false)
+		if headID != nil {
+			existing, getErr := c.content.GetModuleCommit(ctx, module.ID, *headID, false)
 			if getErr != nil {
 				return getErr
 			}
@@ -549,8 +653,8 @@ func (c *Content) Publish(ctx context.Context, identity string, expectedDraft in
 			}
 		}
 		result, txErr = c.content.InsertModuleCommit(ctx, module.ID, entities.ModuleCommit{
-			ID: uuid.NewString(), ParentCommitID: publishedID, DraftSequence: current, Message: message,
-			Operation: "publish", ContentHash: hash, CreatedBy: entities.Actor{ID: actor},
+			ID: uuid.NewString(), ParentCommitID: headID, ChangeSequence: current, Message: message,
+			Operation: "commit", ContentHash: hash, CreatedBy: entities.Actor{ID: actor},
 		}, snapshot)
 		created = txErr == nil
 		return txErr
@@ -681,52 +785,221 @@ func diffSnapshots(before, after entities.ModuleCommitSnapshot) ([]entities.Modu
 	return changes, entries
 }
 
-// RestoreCommit publishes the content of an older commit as a new current commit
-// and resets the draft to it. Subscribers never get rolled back implicitly.
-func (c *Content) RestoreCommit(ctx context.Context, identity, commitID string, expectedDraft int64) (entities.ModuleCommit, error) {
+// RestoreCommit returns the live state to the content of a commit. Every affected
+// entity gets a restore revision, subscribers see the restored state at once and
+// a restore commit marks the point; the restore itself can be undone the same way.
+func (c *Content) RestoreCommit(ctx context.Context, identity, commitID string, expectedSequence int64) (entities.ModuleCommit, error) {
 	module, actor, err := c.editableModule(ctx, identity)
 	if err != nil {
 		return entities.ModuleCommit{}, err
 	}
 	var result entities.ModuleCommit
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, publishedID, txErr := c.content.LockModule(ctx, module.ID)
+		current, headID, txErr := c.content.LockModule(ctx, module.ID)
 		if txErr != nil {
 			return txErr
 		}
-		if current != expectedDraft {
+		if current != expectedSequence {
 			return ports.ErrModuleConflict
 		}
 		source, txErr := c.content.GetModuleCommit(ctx, module.ID, commitID, true)
 		if txErr != nil {
 			return txErr
 		}
-		if txErr = c.content.ReplaceModuleDraft(ctx, module.ID, actor, *source.Snapshot); txErr != nil {
-			return txErr
-		}
-		sequence, txErr := c.content.BumpModuleDraft(ctx, module.ID, &current)
+		before, txErr := c.currentSnapshot(ctx, module)
 		if txErr != nil {
 			return txErr
 		}
-		restored := *source.Snapshot
-		for index := range restored.Documents {
-			document, getErr := c.content.GetModuleDocument(ctx, module.ID, restored.Documents[index].Type, restored.Documents[index].Identity)
-			if getErr != nil {
-				return getErr
+		if txErr = c.content.ReplaceModuleState(ctx, module.ID, actor, *source.Snapshot); txErr != nil {
+			return txErr
+		}
+		sequence, txErr := c.content.BumpModuleSequence(ctx, module.ID, &current)
+		if txErr != nil {
+			return txErr
+		}
+		// Record every entity that was live before or is live after the restore.
+		touched := map[string]entities.ModuleRevision{}
+		collect := func(snapshot entities.ModuleCommitSnapshot) {
+			for _, item := range snapshot.Folders {
+				touched["folder:"+item.Identity] = entities.ModuleRevision{Kind: "folder", Identity: item.Identity}
 			}
-			document.ModuleIdentity = module.Identity
-			if recordErr := c.recordDocument(ctx, module.ID, document, sequence, "restore", nil, actor); recordErr != nil {
+			for _, item := range snapshot.Documents {
+				touched["document:"+item.Type+":"+item.Identity] = entities.ModuleRevision{Kind: "document", Type: item.Type, Identity: item.Identity}
+			}
+			for _, item := range snapshot.Resources {
+				touched["resource:"+item.ID] = entities.ModuleRevision{Kind: "resource", Identity: item.ID}
+			}
+		}
+		collect(before)
+		collect(*source.Snapshot)
+		keys := make([]string, 0, len(touched))
+		for key := range touched {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if recordErr := c.recordCurrent(ctx, module, touched[key], sequence, "restore", actor); recordErr != nil {
 				return recordErr
 			}
 		}
+		restored, txErr := c.currentSnapshot(ctx, module)
+		if txErr != nil {
+			return txErr
+		}
 		result, txErr = c.content.InsertModuleCommit(ctx, module.ID, entities.ModuleCommit{
-			ID: uuid.NewString(), ParentCommitID: publishedID, DraftSequence: sequence,
+			ID: uuid.NewString(), ParentCommitID: headID, ChangeSequence: sequence,
 			Message: "Restore commit " + strings.TrimSpace(strconvSequence(source.Sequence)), Operation: "restore",
-			RestoredFromID: &source.ID, ContentHash: source.ContentHash, CreatedBy: entities.Actor{ID: actor},
+			RestoredFromID: &source.ID, ContentHash: contentHash(restored), CreatedBy: entities.Actor{ID: actor},
 		}, restored)
 		return txErr
 	})
 	return result, contentError(err)
+}
+
+// Revisions lists the module history newest first (platform admin only).
+func (c *Content) Revisions(ctx context.Context, identity string, filter entities.ModuleRevisionFilter) ([]entities.ModuleRevision, int, error) {
+	module, err := c.readableModule(ctx, identity)
+	if err != nil {
+		return nil, 0, err
+	}
+	items, total, err := c.content.ListModuleRevisions(ctx, module.ID, filter)
+	return items, total, contentError(err)
+}
+
+// RestoreRevision returns one document, folder or resource to the state of a
+// revision, including a deleted one, and records the restore as a new revision.
+func (c *Content) RestoreRevision(ctx context.Context, identity, revisionID string, expectedSequence int64) (entities.ModuleRevision, error) {
+	module, actor, err := c.editableModule(ctx, identity)
+	if err != nil {
+		return entities.ModuleRevision{}, err
+	}
+	var result entities.ModuleRevision
+	_, err = c.mutate(ctx, module.ID, &expectedSequence, func(ctx context.Context, sequence int64) error {
+		revision, txErr := c.content.GetModuleRevision(ctx, module.ID, revisionID)
+		if txErr != nil {
+			return txErr
+		}
+		switch revision.Kind {
+		case "document":
+			txErr = c.restoreDocument(ctx, module, revision, actor)
+		case "folder":
+			txErr = c.restoreFolder(ctx, module, revision, actor)
+		case "resource":
+			txErr = c.restoreResource(ctx, module, revision, actor)
+		default:
+			txErr = domainerrors.InvalidInput("module_revision_invalid", "Unknown revision kind")
+		}
+		if txErr != nil {
+			return txErr
+		}
+		key := entities.ModuleRevision{Kind: revision.Kind, Type: revision.Type, Identity: revision.Identity}
+		if revision.Kind != "resource" {
+			key.Identity = revisionIdentity(revision)
+		}
+		if txErr = c.recordCurrent(ctx, module, key, sequence, "restore", actor); txErr != nil {
+			return txErr
+		}
+		items, _, listErr := c.content.ListModuleRevisions(ctx, module.ID, entities.ModuleRevisionFilter{Kind: revision.Kind, Type: revision.Type, EntityID: revision.EntityID, Limit: 1})
+		if listErr != nil || len(items) == 0 {
+			return listErr
+		}
+		result = items[0]
+		return nil
+	})
+	return result, err
+}
+
+// revisionIdentity is the identity an entity has after restoring the revision (it may have been renamed since).
+func revisionIdentity(revision entities.ModuleRevision) string {
+	var snapshot struct {
+		Identity string `json:"identity"`
+	}
+	_ = json.Unmarshal(revision.Snapshot, &snapshot)
+	if snapshot.Identity != "" {
+		return snapshot.Identity
+	}
+	return revision.Identity
+}
+
+func (c *Content) restoreDocument(ctx context.Context, module entities.Module, revision entities.ModuleRevision, actor string) error {
+	var target entities.ModuleDocument
+	if err := json.Unmarshal(revision.Snapshot, &target); err != nil || target.ID == "" {
+		return domainerrors.InvalidInput("module_revision_invalid", "Revision snapshot is not a module document")
+	}
+	docs, err := c.content.ListModuleDocuments(ctx, module.ID, true)
+	if err != nil {
+		return err
+	}
+	var existing *entities.ModuleDocument
+	for index := range docs {
+		if docs[index].ID == target.ID {
+			existing = &docs[index]
+		}
+	}
+	if existing == nil {
+		return ports.ErrNotFound
+	}
+	next := *existing
+	next.Identity, next.DisplayName, next.Description = target.Identity, target.DisplayName, target.Description
+	next.Data, next.Meta, next.Exported = target.Data, target.Meta, target.Exported
+	next.DeletedAt, next.Active = target.DeletedAt, target.DeletedAt == nil
+	next.FolderIdentity = target.FolderIdentity
+	next.UpdatedBy = entities.Actor{ID: actor}
+	folderID, err := c.content.ResolveModuleFolder(ctx, module.ID, next.FolderIdentity)
+	if err != nil {
+		// The folder is gone: the document returns to the module root.
+		next.FolderIdentity, folderID = nil, nil
+	}
+	_, err = c.content.UpdateModuleDocument(ctx, module.ID, next, existing.Revision, folderID)
+	return err
+}
+
+func (c *Content) restoreFolder(ctx context.Context, module entities.Module, revision entities.ModuleRevision, actor string) error {
+	var target entities.ModuleFolder
+	if err := json.Unmarshal(revision.Snapshot, &target); err != nil || target.ID == "" {
+		return domainerrors.InvalidInput("module_revision_invalid", "Revision snapshot is not a module folder")
+	}
+	folders, err := c.content.ListModuleFolders(ctx, module.ID, true)
+	if err != nil {
+		return err
+	}
+	var existing *entities.ModuleFolder
+	for index := range folders {
+		if folders[index].ID == target.ID {
+			existing = &folders[index]
+		}
+	}
+	if existing == nil {
+		return ports.ErrNotFound
+	}
+	parentID, err := c.content.ResolveModuleFolder(ctx, module.ID, target.ParentIdentity)
+	if err != nil || (parentID != nil && *parentID == existing.ID) {
+		target.ParentIdentity, parentID = nil, nil
+	}
+	if parentID != nil {
+		if cycle, cycleErr := c.content.ModuleFolderWouldCycle(ctx, module.ID, existing.ID, *parentID); cycleErr != nil || cycle {
+			target.ParentIdentity, parentID = nil, nil
+		}
+	}
+	target.UpdatedBy = entities.Actor{ID: actor}
+	_, err = c.content.UpsertModuleFolder(ctx, module.ID, target, parentID, existing.Revision)
+	return err
+}
+
+func (c *Content) restoreResource(ctx context.Context, module entities.Module, revision entities.ModuleRevision, actor string) error {
+	var target entities.ModuleResource
+	if err := json.Unmarshal(revision.Snapshot, &target); err != nil || target.ID == "" {
+		return domainerrors.InvalidInput("module_revision_invalid", "Revision snapshot is not a module resource")
+	}
+	existing, err := c.content.GetModuleResource(ctx, module.ID, target.ID)
+	if err != nil {
+		return err
+	}
+	if _, folderErr := c.content.ResolveModuleFolder(ctx, module.ID, target.FolderIdentity); folderErr != nil {
+		target.FolderIdentity = nil
+	}
+	_, err = c.content.SaveModuleResource(ctx, module.ID, target, existing.Revision, actor)
+	return err
 }
 
 func strconvSequence(value int64) string {
@@ -734,7 +1007,7 @@ func strconvSequence(value int64) string {
 	return "#" + string(raw)
 }
 
-// Exports summarizes public entry points of a published snapshot.
+// Exports summarizes public entry points of a module state or commit snapshot.
 func Exports(moduleIdentity string, snapshot entities.ModuleCommitSnapshot) []entities.ModuleExportSummary {
 	result := []entities.ModuleExportSummary{}
 	for _, document := range snapshot.Documents {
@@ -749,7 +1022,7 @@ func Exports(moduleIdentity string, snapshot entities.ModuleCommitSnapshot) []en
 	return result
 }
 
-// Catalog lists catalog cards with public export summaries. Sources and drafts are never included.
+// Catalog lists catalog cards with public export summaries of the live state. Sources are never included.
 func (c *Content) Catalog(ctx context.Context, deleted bool) ([]entities.ModuleCatalogItem, error) {
 	if deleted {
 		if _, err := requirePublisher(ctx); err != nil {
@@ -775,16 +1048,22 @@ func (c *Content) Catalog(ctx context.Context, deleted bool) ([]entities.ModuleC
 
 func (c *Content) catalogItem(ctx context.Context, value entities.Module) (entities.ModuleCatalogItem, error) {
 	item := entities.ModuleCatalogItem{Module: value, Archived: value.DeletedAt != nil, Exports: []entities.ModuleExportSummary{}}
-	_, publishedID, err := c.content.LockModuleRead(ctx, value.ID)
-	if err != nil || publishedID == nil {
-		return item, err
-	}
-	commit, err := c.content.GetModuleCommit(ctx, value.ID, *publishedID, true)
+	_, headID, err := c.content.LockModuleRead(ctx, value.ID)
 	if err != nil {
 		return item, err
 	}
-	item.PublishedCommit = &entities.ModuleCommitRef{ID: commit.ID, Sequence: commit.Sequence, CreatedAt: commit.CreatedAt}
-	item.Exports = Exports(value.Identity, *commit.Snapshot)
+	current, err := c.currentSnapshot(ctx, value)
+	if err != nil {
+		return item, err
+	}
+	item.Exports = Exports(value.Identity, current)
+	if headID != nil {
+		commit, commitErr := c.content.GetModuleCommit(ctx, value.ID, *headID, false)
+		if commitErr != nil {
+			return item, commitErr
+		}
+		item.LastCommit = &entities.ModuleCommitRef{ID: commit.ID, Sequence: commit.Sequence, CreatedAt: commit.CreatedAt}
+	}
 	return item, nil
 }
 

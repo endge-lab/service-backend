@@ -36,12 +36,12 @@ type TransferRewrite struct {
 
 // TransferRequest is the confirmed plan of "Move to module".
 type TransferRequest struct {
-	RequestID     string             `json:"requestId"`
-	ExpectedDraft int64              `json:"expectedDraftSequence"`
-	TargetFolder  *string            `json:"targetFolder,omitempty"`
-	Message       string             `json:"message"`
-	Documents     []TransferDocument `json:"documents"`
-	Rewrites      []TransferRewrite  `json:"rewrites"`
+	RequestID        string             `json:"requestId"`
+	ExpectedSequence int64              `json:"expectedChangeSequence"`
+	TargetFolder     *string            `json:"targetFolder,omitempty"`
+	Message          string             `json:"message"`
+	Documents        []TransferDocument `json:"documents"`
+	Rewrites         []TransferRewrite  `json:"rewrites"`
 }
 
 // TransferResult is stored for idempotent retries.
@@ -90,30 +90,24 @@ func (c *Content) Transfer(ctx context.Context, identity string, request Transfe
 	}
 	var result TransferResult
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, publishedID, txErr := c.content.LockModule(ctx, module.ID)
+		current, headID, txErr := c.content.LockModule(ctx, module.ID)
 		if txErr != nil {
 			return txErr
 		}
-		if current != request.ExpectedDraft {
+		if current != request.ExpectedSequence {
 			return ports.ErrModuleConflict
 		}
 		folderID, txErr := c.content.ResolveModuleFolder(ctx, module.ID, request.TargetFolder)
 		if txErr != nil {
 			return domainerrors.InvalidInput("module_folder_parent_invalid", "Target folder must be an active folder of the module")
 		}
-		sequence, txErr := c.content.BumpModuleDraft(ctx, module.ID, &current)
+		sequence, txErr := c.content.BumpModuleSequence(ctx, module.ID, &current)
 		if txErr != nil {
 			return txErr
 		}
 		txctx, txErr := c.history.BeginBatch(ctx, &scope.Workspace.ID, "update", actor)
 		if txErr != nil {
 			return txErr
-		}
-		published := entities.ModuleCommitSnapshot{Folders: []entities.ModuleFolder{}, Documents: []entities.ModuleDocument{}, Resources: []entities.ModuleResource{}}
-		if publishedID != nil {
-			if published, txErr = c.content.ModuleCommitSnapshot(txctx, *publishedID); txErr != nil {
-				return txErr
-			}
 		}
 		moved := map[string]bool{}
 		for _, item := range request.Documents {
@@ -166,9 +160,6 @@ func (c *Content) Transfer(ctx context.Context, identity string, request Transfe
 			if _, recordErr := c.history.RecordDocument(txctx, *deleted, "delete", nil); recordErr != nil {
 				return recordErr
 			}
-			delivered := true
-			saved.Delivered = &delivered
-			published.Documents = append(published.Documents, saved)
 			moved[item.Type+":"+item.Identity] = true
 			result.Moved = append(result.Moved, module.Identity+":"+item.Identity)
 		}
@@ -224,10 +215,15 @@ func (c *Content) Transfer(ctx context.Context, identity string, request Transfe
 		if message == "" {
 			message = "Move documents from workspace " + scope.Workspace.Identity
 		}
+		// The moved documents are live in the module at once; the transfer commit marks the point.
+		snapshot, txErr := c.currentSnapshot(txctx, module)
+		if txErr != nil {
+			return txErr
+		}
 		result.Commit, txErr = c.content.InsertModuleCommit(txctx, module.ID, entities.ModuleCommit{
-			ID: uuid.NewString(), ParentCommitID: publishedID, DraftSequence: sequence, Message: message,
-			Operation: "transfer", ContentHash: contentHash(published), CreatedBy: entities.Actor{ID: actor},
-		}, published)
+			ID: uuid.NewString(), ParentCommitID: headID, ChangeSequence: sequence, Message: message,
+			Operation: "transfer", ContentHash: contentHash(snapshot), CreatedBy: entities.Actor{ID: actor},
+		}, snapshot)
 		if txErr != nil {
 			return txErr
 		}

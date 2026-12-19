@@ -19,9 +19,9 @@ type PortableBundle struct {
 	InstalledIntegrations []map[string]any            `json:"installedIntegrations"`
 	BuildProfiles         []PortableBuildProfile      `json:"buildProfiles,omitempty"`
 	AICatalog             *PortableAICatalog          `json:"aiCatalog,omitempty"`
-	// Modules is set only by the live /domain response: published state of the
+	// Modules is set only by the live /domain response: the live state of the
 	// subscribed shared modules. Portable exports never contain it.
-	Modules []ModulePublishedView `json:"modules,omitempty"`
+	Modules []ModuleLiveView `json:"modules,omitempty"`
 }
 
 type PortableBuildProfile struct {

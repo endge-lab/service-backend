@@ -26,7 +26,7 @@ type ModuleRepository interface {
 type ModuleContentRepository interface {
 	LockModule(context.Context, string) (int64, *string, error)
 	LockModuleRead(context.Context, string) (int64, *string, error)
-	BumpModuleDraft(context.Context, string, *int64) (int64, error)
+	BumpModuleSequence(context.Context, string, *int64) (int64, error)
 	ListModuleFolders(context.Context, string, bool) ([]entities.ModuleFolder, error)
 	GetModuleFolder(context.Context, string, string) (entities.ModuleFolder, error)
 	ResolveModuleFolder(context.Context, string, *string) (*string, error)
@@ -37,17 +37,18 @@ type ModuleContentRepository interface {
 	GetModuleDocument(context.Context, string, string, string) (entities.ModuleDocument, error)
 	InsertModuleDocument(context.Context, string, entities.ModuleDocument, *string) (entities.ModuleDocument, error)
 	UpdateModuleDocument(context.Context, string, entities.ModuleDocument, int, *string) (entities.ModuleDocument, error)
-	ReplaceModuleDraft(context.Context, string, string, entities.ModuleCommitSnapshot) error
+	ReplaceModuleState(context.Context, string, string, entities.ModuleCommitSnapshot) error
 	ListModuleResources(context.Context, string, bool) ([]entities.ModuleResource, error)
 	GetModuleResource(context.Context, string, string) (entities.ModuleResource, error)
 	SaveModuleResource(context.Context, string, entities.ModuleResource, int, string) (entities.ModuleResource, error)
-	InsertModuleDocumentRevision(context.Context, string, entities.ModuleDocument, int64, string, *string, json.RawMessage, string, string) error
+	InsertModuleRevision(context.Context, string, entities.ModuleRevision) error
 	CopyWorkspaceDocumentHistory(context.Context, string, string, string, string, int64) error
-	ListModuleDocumentRevisions(context.Context, string, string, string, int) ([]entities.ModuleDocumentRevision, error)
+	ListModuleRevisions(context.Context, string, entities.ModuleRevisionFilter) ([]entities.ModuleRevision, int, error)
+	GetModuleRevision(context.Context, string, string) (entities.ModuleRevision, error)
 	SaveModuleArtifact(context.Context, string, entities.ModuleArtifact) (entities.ModuleArtifact, bool, error)
 	GetModuleArtifact(context.Context, string, string, bool) (entities.ModuleArtifact, error)
 	ListModuleArtifacts(context.Context, string) ([]entities.ModuleArtifact, error)
-	ModuleArtifactInCommit(context.Context, string, string) (bool, error)
+	ModuleArtifactInUse(context.Context, string, string) (bool, error)
 	InsertModuleCommit(context.Context, string, entities.ModuleCommit, entities.ModuleCommitSnapshot) (entities.ModuleCommit, error)
 	GetModuleCommit(context.Context, string, string, bool) (entities.ModuleCommit, error)
 	ListModuleCommits(context.Context, string, int, int) ([]entities.ModuleCommit, int, error)

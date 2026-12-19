@@ -133,7 +133,7 @@ codes:
     action: "Оставьте документ в рабочем пространстве. Модуль владеет types, queries, stores, updates, compositions, components, computations, converters, filters, styles, i18n-bundles, mocks и data-views."
   module_commit_message_invalid:
     use: fix-field
-    meaning: "У публикации нет сообщения коммита."
+    meaning: "У коммита модуля нет сообщения."
     action: "Передайте непустой message длиной до 2000 символов."
   module_document_identity_invalid:
     use: fix-field
@@ -142,7 +142,7 @@ codes:
   module_entity_not_found:
     use: not-found
     meaning: "Модуль, его папка, документ, ресурс или коммит не найдены."
-    action: "Перечитайте черновик GET /api/v1/modules/{identity}/draft или историю и используйте существующий identity."
+    action: "Перечитайте состояние GET /api/v1/modules/{identity}/state или историю и используйте существующий identity."
   module_folder_cycle:
     use: fix-field
     meaning: "Новый родитель папки создал бы цикл."
@@ -154,7 +154,7 @@ codes:
   module_folder_parent_invalid:
     use: fix-field
     meaning: "Родительская или целевая папка не является активной папкой этого же модуля."
-    action: "Возьмите identity папки из черновика того же модуля или не передавайте поле, чтобы использовать корень модуля."
+    action: "Возьмите identity папки из текущего состояния того же модуля или не передавайте поле, чтобы использовать корень модуля."
   module_resource_artifact_invalid:
     use: fix-field
     meaning: "Артефакт ресурса не принадлежит этому модулю."
@@ -183,10 +183,14 @@ codes:
     use: fix-field
     meaning: "Неизвестный вид ресурса."
     action: "Используйте renderer или timeline-preset."
+  module_revision_invalid:
+    use: fix-field
+    meaning: "Ревизия не относится к документу, папке или ресурсу модуля."
+    action: "Возьмите id ревизии из GET /api/v1/modules/{identity}/revisions."
   module_revision_conflict:
     use: fix-field
-    meaning: "Черновик, документ, папка или ресурс модуля изменились после чтения либо имя уже занято."
-    action: "Перечитайте черновик модуля, сверьте изменения и повторите запрос с актуальным If-Match."
+    meaning: "Модуль, его документ, папка или ресурс изменились после чтения либо имя уже занято."
+    action: "Перечитайте состояние модуля, сверьте изменения и повторите запрос с актуальным If-Match."
   module_transfer_name_conflict:
     use: fix-field
     meaning: "В модуле уже есть документ этой коллекции с тем же identity."
@@ -233,7 +237,7 @@ codes:
     action: "Проверьте identity в каталоге. При обращении к /versions/{version} уточните номер опубликованной версии ZIP."
   module_platform_admin_required:
     use: platform-role
-    meaning: "Изменять каталог и публиковать коммиты модулей может администратор платформы."
+    meaning: "Изменять каталог, содержимое и историю модулей может администратор платформы."
     action: "Используйте сессию администратора платформы."
   # --- Управление доступом ---
   access_grant_id_invalid:
