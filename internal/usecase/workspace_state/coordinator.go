@@ -45,7 +45,7 @@ type Coordinator struct {
 // live domain and restores workspace module links of a commit. It is owned by the
 // modules use case and attached during bootstrap.
 type LiveModuleSource interface {
-	LiveModules(ctx context.Context, workspaceID string) ([]entities.ModulePublishedView, error)
+	LiveModules(ctx context.Context, workspaceID string) ([]entities.ModuleLiveView, error)
 	RestoreCommitLinks(ctx context.Context, workspaceID, commitID, actorID string) error
 }
 

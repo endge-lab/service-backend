@@ -74,9 +74,9 @@ type CreateRequest struct {
 
 type DetailResponse struct {
 	entities.ModuleDetail
-	Archived        bool                           `json:"archived"`
-	PublishedCommit *entities.ModuleCommitRef      `json:"publishedCommit,omitempty"`
-	Exports         []entities.ModuleExportSummary `json:"exports"`
+	Archived   bool                           `json:"archived"`
+	LastCommit *entities.ModuleCommitRef      `json:"lastCommit,omitempty"`
+	Exports    []entities.ModuleExportSummary `json:"exports"`
 }
 
 type FolderRequest struct {
@@ -99,12 +99,11 @@ type ResourceRequest struct {
 	Definition     json.RawMessage `json:"definition,omitempty" swaggertype:"object"`
 }
 
-type PublishRequest struct {
-	Message   string   `json:"message" validate:"required,max=2000" example:"Добавлен тип Airport"`
-	Delivered []string `json:"delivered,omitempty" example:"queries:airports-source"`
+type CommitRequest struct {
+	Message string `json:"message" validate:"required,max=2000" example:"Добавлен тип Airport"`
 }
 
-type PublishResponse struct {
+type CommitResponse struct {
 	entities.ModuleCommit
 	Created bool `json:"created"`
 }
@@ -120,7 +119,16 @@ type ArtifactResponse struct {
 }
 
 type HistoryResponse struct {
-	Items []entities.ModuleDocumentRevision `json:"items"`
+	Items []entities.ModuleRevision `json:"items"`
+}
+
+type RevisionListResponse struct {
+	Items []entities.ModuleRevision `json:"items"`
+	Total int                       `json:"total"`
+}
+
+type RevisionRestoreResponse struct {
+	Revision entities.ModuleRevision `json:"revision"`
 }
 
 type UsageResponse struct {
@@ -128,19 +136,19 @@ type UsageResponse struct {
 	Total int                             `json:"total"`
 }
 
-func draftETag(c *fiber.Ctx, value int64) {
-	c.Set(fiber.HeaderETag, strconv.Quote("draft:"+strconv.FormatInt(value, 10)))
+func sequenceETag(c *fiber.Ctx, value int64) {
+	c.Set(fiber.HeaderETag, strconv.Quote("module:"+strconv.FormatInt(value, 10)))
 }
 
-// draftIfMatch reads If-Match "draft:<sequence>" (a bare number is accepted too).
-func draftIfMatch(c *fiber.Ctx) (int64, error) {
+// sequenceIfMatch reads If-Match "module:<changeSequence>" (a bare number is accepted too).
+func sequenceIfMatch(c *fiber.Ctx) (int64, error) {
 	raw := strings.Trim(strings.TrimPrefix(strings.TrimSpace(c.Get(fiber.HeaderIfMatch)), "W/"), `"`)
 	if raw == "" {
 		return 0, domainerrors.New("precondition_required", "If-Match header is required", fiber.StatusPreconditionRequired)
 	}
-	value, err := strconv.ParseInt(strings.TrimPrefix(raw, "draft:"), 10, 64)
+	value, err := strconv.ParseInt(strings.TrimPrefix(raw, "module:"), 10, 64)
 	if err != nil || value < 0 {
-		return 0, domainerrors.InvalidInput("if_match_invalid", "If-Match must be the module draft ETag")
+		return 0, domainerrors.InvalidInput("if_match_invalid", "If-Match must be the module ETag module:<changeSequence>")
 	}
 	return value, nil
 }

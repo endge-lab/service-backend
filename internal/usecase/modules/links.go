@@ -70,60 +70,65 @@ func (c *Content) SetLink(ctx context.Context, identity string, connected bool, 
 	return workspace, changed, nil
 }
 
-// PublishedViews returns subscribed modules for /domain: the resolved current
-// commit with delivered documents only. Drafts, private documents and history
-// never reach consumers. assetPath builds the workspace-scoped asset address.
-func (c *Content) PublishedViews(ctx context.Context, workspaceID string, assetPath func(module, artifact, file string) string) ([]entities.ModulePublishedView, error) {
+// LiveViews returns subscribed modules for /domain: the live state with
+// delivered documents only (exports and what they reference). Unreachable
+// internal documents, history and authors never reach consumers. The last commit
+// is informational. assetPath builds the workspace-scoped asset address.
+func (c *Content) LiveViews(ctx context.Context, workspaceID string, assetPath func(module, artifact, file string) string) ([]entities.ModuleLiveView, error) {
 	links, err := c.content.ListWorkspaceModuleLinks(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]entities.ModulePublishedView, 0, len(links))
+	result := make([]entities.ModuleLiveView, 0, len(links))
 	for _, link := range links {
 		module, getErr := c.catalog.GetModule(ctx, link.ModuleIdentity)
 		if getErr != nil {
 			return nil, getErr
 		}
-		view := entities.ModulePublishedView{
+		view := entities.ModuleLiveView{
 			Identity: module.Identity, Name: module.Name, Description: module.Description, Archived: module.DeletedAt != nil,
-			Folders: []entities.ModuleFolder{}, Documents: map[string][]map[string]any{}, Resources: []entities.ModulePublishedResource{},
+			Folders: []entities.ModuleFolder{}, Documents: map[string][]map[string]any{}, Resources: []entities.ModuleLiveResource{},
 		}
-		_, publishedID, readErr := c.content.LockModuleRead(ctx, module.ID)
+		_, headID, readErr := c.content.LockModuleRead(ctx, module.ID)
 		if readErr != nil {
 			return nil, readErr
 		}
-		if publishedID != nil {
-			commit, commitErr := c.content.GetModuleCommit(ctx, module.ID, *publishedID, true)
+		if headID != nil {
+			commit, commitErr := c.content.GetModuleCommit(ctx, module.ID, *headID, false)
 			if commitErr != nil {
 				return nil, commitErr
 			}
 			view.Commit = &entities.ModuleCommitRef{ID: commit.ID, Sequence: commit.Sequence, CreatedAt: commit.CreatedAt}
-			view.Folders = publishedFolders(commit.Snapshot)
-			for _, document := range commit.Snapshot.Documents {
-				if document.Delivered == nil || !*document.Delivered {
-					continue
-				}
-				view.Documents[document.Type] = append(view.Documents[document.Type], publishedDocument(document))
+		}
+		current, snapshotErr := c.currentSnapshot(ctx, module)
+		if snapshotErr != nil {
+			return nil, snapshotErr
+		}
+		view.Folders = publishedFolders(&current)
+		for _, document := range current.Documents {
+			if document.Delivered == nil || !*document.Delivered {
+				continue
 			}
-			artifacts := map[string]entities.ModuleArtifact{}
-			for _, resource := range commit.Snapshot.Resources {
-				item := entities.ModulePublishedResource{ModuleResource: resource, Reference: module.Identity + ":" + resource.ID}
-				item.UpdatedBy, item.Revision = entities.Actor{}, 0
-				if resource.ArtifactID != nil {
-					artifact, ok := artifacts[*resource.ArtifactID]
-					if !ok {
-						if artifact, err = c.content.GetModuleArtifact(ctx, module.ID, *resource.ArtifactID, false); err != nil {
-							return nil, err
-						}
-						artifacts[artifact.ID] = artifact
+			view.Documents[document.Type] = append(view.Documents[document.Type], publishedDocument(document))
+		}
+		artifacts := map[string]entities.ModuleArtifact{}
+		for _, resource := range current.Resources {
+			item := entities.ModuleLiveResource{ModuleResource: resource, Reference: module.Identity + ":" + resource.ID}
+			item.UpdatedBy, item.Revision = entities.Actor{}, 0
+			if resource.ArtifactID != nil {
+				artifact, ok := artifacts[*resource.ArtifactID]
+				if !ok {
+					if artifact, err = c.content.GetModuleArtifact(ctx, module.ID, *resource.ArtifactID, false); err != nil {
+						return nil, err
 					}
-					item.Artifact = &entities.ModulePublishedArtifact{ID: artifact.ID, SHA256: artifact.SHA256, HasCSS: artifact.HasCSS, JS: assetPath(module.Identity, artifact.ID, "module.js")}
-					if artifact.HasCSS {
-						item.Artifact.CSS = assetPath(module.Identity, artifact.ID, "module.css")
-					}
+					artifacts[artifact.ID] = artifact
 				}
-				view.Resources = append(view.Resources, item)
+				item.Artifact = &entities.ModuleLiveArtifact{ID: artifact.ID, SHA256: artifact.SHA256, HasCSS: artifact.HasCSS, JS: assetPath(module.Identity, artifact.ID, "module.js")}
+				if artifact.HasCSS {
+					item.Artifact.CSS = assetPath(module.Identity, artifact.ID, "module.css")
+				}
 			}
+			view.Resources = append(view.Resources, item)
 		}
 		result = append(result, view)
 	}
@@ -140,7 +145,7 @@ func publishedFolders(snapshot *entities.ModuleCommitSnapshot) []entities.Module
 }
 
 // publishedDocument uses the same item shape as workspace documents in /domain.
-// Author identities of drafts are not exposed to other workspaces.
+// Author identities are not exposed to other workspaces.
 func publishedDocument(document entities.ModuleDocument) map[string]any {
 	item := map[string]any{}
 	_ = json.Unmarshal(document.Data, &item)
@@ -171,8 +176,8 @@ func (c *Content) LinkIdentities(ctx context.Context, workspaceID string) ([]str
 }
 
 // LiveModules implements the workspace_state live module source.
-func (c *Content) LiveModules(ctx context.Context, workspaceID string) ([]entities.ModulePublishedView, error) {
-	return c.PublishedViews(ctx, workspaceID, func(module, artifact, file string) string {
+func (c *Content) LiveModules(ctx context.Context, workspaceID string) ([]entities.ModuleLiveView, error) {
+	return c.LiveViews(ctx, workspaceID, func(module, artifact, file string) string {
 		return c.assetBase + "/api/v1/workspace-modules/" + module + "/artifacts/" + artifact + "/assets/" + file
 	})
 }
@@ -187,5 +192,5 @@ func (c *Content) RestoreCommitLinks(ctx context.Context, workspaceID, commitID,
 	return err
 }
 
-// SetAssetBase sets the HTTP base path used in published asset addresses.
+// SetAssetBase sets the HTTP base path used in subscriber asset addresses.
 func (c *Content) SetAssetBase(base string) { c.assetBase = base }

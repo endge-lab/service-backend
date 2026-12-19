@@ -70,7 +70,7 @@ func (h *Handler) detail(c *fiber.Ctx) error {
 		return respond.RespondDomainError(c, nil, err)
 	}
 	setRevision(c, result.Revision)
-	return c.JSON(DetailResponse{ModuleDetail: result, Archived: item.Archived, PublishedCommit: item.PublishedCommit, Exports: item.Exports})
+	return c.JSON(DetailResponse{ModuleDetail: result, Archived: item.Archived, LastCommit: item.LastCommit, Exports: item.Exports})
 }
 
 // @Summary Создать модуль (JSON) или legacy-модуль с ZIP-версией (multipart)

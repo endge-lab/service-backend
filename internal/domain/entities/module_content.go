@@ -51,8 +51,8 @@ type ModuleDocument struct {
 	Document
 	ModuleIdentity string `json:"moduleIdentity"`
 	Exported       bool   `json:"exported"`
-	// Delivered is set on published snapshots: the document is part of the runtime
-	// closure delivered to subscribers. Drafts never expose it to consumers.
+	// Delivered marks documents of the runtime closure delivered to subscribers:
+	// exports and the internal documents they reference.
 	Delivered *bool `json:"delivered,omitempty"`
 }
 
@@ -102,12 +102,12 @@ type ModuleArtifactExport struct {
 	Label      string `json:"label,omitempty"`
 }
 
-// ModuleCommit is one published state of a module.
+// ModuleCommit is a named checkpoint in the module history with a full snapshot.
 type ModuleCommit struct {
 	ID             string                `json:"id"`
 	ParentCommitID *string               `json:"parentCommitId,omitempty"`
 	Sequence       int64                 `json:"sequence"`
-	DraftSequence  int64                 `json:"draftSequence"`
+	ChangeSequence int64                 `json:"changeSequence"`
 	Message        string                `json:"message"`
 	Operation      string                `json:"operation"`
 	RestoredFromID *string               `json:"restoredFromId,omitempty"`
@@ -138,13 +138,13 @@ type ModuleCommitSnapshot struct {
 // carries document sources or draft metadata.
 type ModuleCatalogItem struct {
 	Module
-	Archived        bool                  `json:"archived"`
-	PublishedCommit *ModuleCommitRef      `json:"publishedCommit,omitempty"`
-	Exports         []ModuleExportSummary `json:"exports"`
-	Connected       *bool                 `json:"connected,omitempty"`
+	Archived   bool                  `json:"archived"`
+	LastCommit *ModuleCommitRef      `json:"lastCommit,omitempty"`
+	Exports    []ModuleExportSummary `json:"exports"`
+	Connected  *bool                 `json:"connected,omitempty"`
 }
 
-// ModuleCommitRef is the service identity of the current published state.
+// ModuleCommitRef is the service identity of the last commit.
 type ModuleCommitRef struct {
 	ID        string    `json:"id"`
 	Sequence  int64     `json:"sequence"`
@@ -166,8 +166,8 @@ type ModuleLink struct {
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
-// ModulePublishedView is what a subscribed workspace receives in /domain.
-type ModulePublishedView struct {
+// ModuleLiveView is what a subscribed workspace receives in /domain.
+type ModuleLiveView struct {
 	Identity    string                      `json:"identity"`
 	Name        string                      `json:"name"`
 	Description string                      `json:"description"`
@@ -175,18 +175,18 @@ type ModulePublishedView struct {
 	Commit      *ModuleCommitRef            `json:"commit"`
 	Folders     []ModuleFolder              `json:"folders"`
 	Documents   map[string][]map[string]any `json:"documents"`
-	Resources   []ModulePublishedResource   `json:"resources"`
+	Resources   []ModuleLiveResource        `json:"resources"`
 }
 
-// ModulePublishedResource adds delivery addresses to an exported resource.
-type ModulePublishedResource struct {
+// ModuleLiveResource adds delivery addresses to an exported resource.
+type ModuleLiveResource struct {
 	ModuleResource
-	Reference string                   `json:"reference"`
-	Artifact  *ModulePublishedArtifact `json:"artifact,omitempty"`
+	Reference string              `json:"reference"`
+	Artifact  *ModuleLiveArtifact `json:"artifact,omitempty"`
 }
 
-// ModulePublishedArtifact addresses the immutable code of a resource.
-type ModulePublishedArtifact struct {
+// ModuleLiveArtifact addresses the immutable code of a resource.
+type ModuleLiveArtifact struct {
 	ID     string `json:"id"`
 	SHA256 string `json:"sha256"`
 	HasCSS bool   `json:"hasCss"`
@@ -214,26 +214,48 @@ type ModuleUsageReference struct {
 	Conditional  bool   `json:"conditional,omitempty"`
 }
 
-// ModuleDraftState is the editable draft of a module for platform admins.
-type ModuleDraftState struct {
+// ModuleState is the live state of a module with internal documents, for platform admins.
+type ModuleState struct {
 	Module                Module           `json:"module"`
 	Archived              bool             `json:"archived"`
-	DraftSequence         int64            `json:"draftSequence"`
-	PublishedCommit       *ModuleCommit    `json:"publishedCommit,omitempty"`
-	HasUnpublishedChanges bool             `json:"hasUnpublishedChanges"`
+	ChangeSequence        int64            `json:"changeSequence"`
+	LastCommit            *ModuleCommit    `json:"lastCommit,omitempty"`
+	HasUncommittedChanges bool             `json:"hasUncommittedChanges"`
 	Folders               []ModuleFolder   `json:"folders"`
 	Documents             []ModuleDocument `json:"documents"`
 	Resources             []ModuleResource `json:"resources"`
 	Artifacts             []ModuleArtifact `json:"artifacts"`
 }
 
-// ModuleDocumentRevision is one entry of the history of a module document.
-type ModuleDocumentRevision struct {
-	Revision        int       `json:"revision"`
-	Operation       string    `json:"operation"`
-	OriginWorkspace *string   `json:"originWorkspace,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
-	CreatedBy       Actor     `json:"createdBy"`
+// ModuleRevision is one change in the module history: a document, folder or
+// resource snapshot after a create, update, delete, restore or transfer.
+type ModuleRevision struct {
+	ID              string          `json:"id"`
+	ChangeSequence  int64           `json:"changeSequence"`
+	Kind            string          `json:"kind" example:"document"`
+	Type            string          `json:"type,omitempty" example:"types"`
+	EntityID        string          `json:"entityId"`
+	Identity        string          `json:"identity"`
+	DisplayName     string          `json:"displayName"`
+	Revision        int             `json:"revision"`
+	Operation       string          `json:"operation" example:"update"`
+	OriginWorkspace *string         `json:"originWorkspace,omitempty"`
+	Committed       bool            `json:"committed"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	CreatedBy       Actor           `json:"createdBy"`
+	Snapshot        json.RawMessage `json:"snapshot,omitempty" swaggertype:"object"`
+}
+
+// ModuleRevisionFilter narrows the module history. Empty fields do not filter;
+// AfterSequence/UpToSequence select the changes of one commit or the uncommitted tail.
+type ModuleRevisionFilter struct {
+	Kind          string
+	Type          string
+	EntityID      string
+	AfterSequence int64
+	UpToSequence  int64
+	Limit         int
+	Offset        int
 }
 
 // ModuleDiffEntry shows the before/after payload of one changed entry.

@@ -104,7 +104,7 @@ func (c *Content) ReadArtifactAsset(ctx context.Context, identity, artifactID, n
 	_, viaToken := entities.AccessTokenFromContext(ctx)
 	platform := current.PlatformAdmin && !viaToken
 	if !platform {
-		published, inErr := c.content.ModuleArtifactInCommit(ctx, module.ID, artifactID)
+		published, inErr := c.content.ModuleArtifactInUse(ctx, module.ID, artifactID)
 		if inErr != nil {
 			return nil, inErr
 		}

@@ -31,7 +31,7 @@ type moduleLinksInput struct {
 func (t *tools) registerModuleTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "endge_list_modules",
-		Description: "Общий каталог модулей Backend: identity, название, архивный статус, текущий опубликованный коммит и публичные экспорты (module:entity, вид, контракт). Source и черновики не возвращаются. Документы подключённых модулей читайте через endge_get_workspace (modules[]).",
+		Description: "Общий каталог модулей Backend: identity, название, архивный статус, последний коммит истории и публичные экспорты текущего состояния (module:entity, вид, контракт). Source не возвращается. Документы подключённых модулей читайте через endge_get_workspace (modules[]).",
 		Annotations: readOnly("Каталог общих модулей"),
 	}, t.listModules)
 	mcp.AddTool(server, &mcp.Tool{

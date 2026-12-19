@@ -11,24 +11,24 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// @Summary Черновик общего модуля
-// @Description Редактируемое состояние модуля: папки, документы с Source, ресурсы, артефакты, текущий опубликованный коммит и признак неопубликованных изменений. Только администратор платформы в пользовательской сессии.
-// @ID getModuleDraft
+// @Summary Текущее состояние общего модуля
+// @Description Живое состояние модуля: папки, документы с Source (включая внутренние), ресурсы, артефакты, последний коммит и признак изменений после него. Это же состояние сразу получают подписанные рабочие пространства (только доставляемые документы). Только администратор платформы в пользовательской сессии.
+// @ID getModuleState
 // @Tags Модули
 // @Param identity path string true "Идентификатор модуля"
-// @Success 200 {object} entities.ModuleDraftState "Черновик"
-// @Header 200 {string} ETag "Ревизия черновика draft:<sequence>"
+// @Success 200 {object} entities.ModuleState "Текущее состояние"
+// @Header 200 {string} ETag "Счётчик изменений модуля module:<changeSequence>"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
 // @Failure 403 {object} shared.ErrorResponse "Требуется администратор платформы"
 // @Failure 404 {object} shared.ErrorResponse "Модуль не найден"
 // @Security BearerAuth
-// @Router /api/v1/modules/{identity}/draft [get]
-func (h *Handler) draft(c *fiber.Ctx) error {
+// @Router /api/v1/modules/{identity}/state [get]
+func (h *Handler) state(c *fiber.Ctx) error {
 	result, err := h.usecase.State(c.UserContext(), c.Params("identity"))
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}
-	draftETag(c, result.DraftSequence)
+	sequenceETag(c, result.ChangeSequence)
 	c.Set(fiber.HeaderCacheControl, "private, no-store")
 	return c.JSON(result)
 }
@@ -114,7 +114,7 @@ func (h *Handler) createDocument(c *fiber.Ctx) error {
 }
 
 // @Summary Изменить, удалить или восстановить документ модуля
-// @Description Частичное изменение с проверкой ревизии документа. deleted=true/false удаляет или восстанавливает, exported меняет публичность. Черновик не влияет на подписчиков до публикации коммита.
+// @Description Частичное изменение с проверкой ревизии документа. deleted=true/false удаляет или восстанавливает, exported меняет публичность. Изменение сразу видно подписанным рабочим пространствам и записывается ревизией в историю модуля.
 // @ID patchModuleDocument
 // @Tags Модули
 // @Accept json
@@ -143,7 +143,7 @@ func (h *Handler) patchDocument(c *fiber.Ctx) error {
 }
 
 // @Summary История документа модуля
-// @Description Ревизии черновика документа, включая историю, перенесённую из рабочего пространства при «Вынести в модуль».
+// @Description Ревизии документа модуля от новых к старым, включая историю, перенесённую из рабочего пространства при «Вынести в модуль».
 // @ID listModuleDocumentHistory
 // @Tags Модули
 // @Param identity path string true "Идентификатор модуля"
@@ -201,8 +201,8 @@ func (h *Handler) saveResource(c *fiber.Ctx) error {
 	return c.JSON(result)
 }
 
-// @Summary Удалить экспортируемый ресурс из черновика
-// @Description Удаляет ресурс из черновика. Подписчики продолжают видеть его до публикации нового коммита.
+// @Summary Удалить экспортируемый ресурс модуля
+// @Description Удаляет ресурс из текущего состояния модуля. Удаление записывается ревизией и откатывается восстановлением ревизии или коммита.
 // @ID deleteModuleResource
 // @Tags Модули
 // @Param identity path string true "Идентификатор модуля"
@@ -255,7 +255,7 @@ func (h *Handler) uploadArtifact(c *fiber.Ctx) error {
 }
 
 // @Summary Файл кодового артефакта (администратор)
-// @Description Отдаёт module.js или module.css любого артефакта модуля администратору платформы, в том числе ещё не опубликованного.
+// @Description Отдаёт module.js или module.css любого артефакта модуля администратору платформы, в том числе не используемого ресурсами.
 // @ID getModuleArtifactAsset
 // @Tags Модули
 // @Produce text/javascript,text/css
@@ -282,8 +282,8 @@ func SendAsset(c *fiber.Ctx, name string, data []byte) error {
 	return sendFile(c, "text/javascript; charset=utf-8", data)
 }
 
-// @Summary История публикаций модуля
-// @Description Коммиты модуля от новых к старым с автором, временем, операцией (publish, restore, transfer) и отметкой текущего опубликованного состояния.
+// @Summary Коммиты модуля
+// @Description Коммиты модуля от новых к старым с автором, временем, операцией (commit, restore, transfer) и отметкой последнего коммита. Коммит — точка в истории, а не шаг доставки: подписчики всегда видят текущее состояние.
 // @ID listModuleCommits
 // @Tags Модули
 // @Param identity path string true "Идентификатор модуля"
@@ -305,30 +305,30 @@ func (h *Handler) commits(c *fiber.Ctx) error {
 	return c.JSON(CommitListResponse{Items: items, Total: total})
 }
 
-// @Summary Опубликовать черновик модуля
-// @Description Создаёт новый текущий коммит из черновика. Все подписанные рабочие пространства увидят его при следующем GET /api/v1/domain. Повтор без изменений возвращает текущий коммит с created=false. delivered перечисляет внутренние документы (collection:identity), нужные экспортам; без поля доставляются все документы.
-// @ID publishModuleCommit
+// @Summary Зафиксировать коммит модуля
+// @Description Создаёт коммит — именованную точку истории с полным снимком текущего состояния. На подписчиков не влияет: они уже видят текущее состояние. Повтор без изменений после последнего коммита возвращает его с created=false.
+// @ID createModuleCommit
 // @Tags Модули
 // @Accept json
 // @Param identity path string true "Идентификатор модуля"
-// @Param If-Match header string true "ETag черновика draft:<sequence>"
-// @Param request body PublishRequest true "Сообщение и состав доставки"
-// @Success 200 {object} PublishResponse "Изменений нет, текущий коммит"
-// @Success 201 {object} PublishResponse "Новый коммит"
-// @Failure 409 {object} shared.ErrorResponse "Черновик изменился"
+// @Param If-Match header string true "ETag модуля module:<changeSequence>"
+// @Param request body CommitRequest true "Сообщение коммита"
+// @Success 200 {object} CommitResponse "Изменений нет, последний коммит"
+// @Success 201 {object} CommitResponse "Новый коммит"
+// @Failure 409 {object} shared.ErrorResponse "Модуль изменился"
 // @Failure 428 {object} shared.ErrorResponse "Требуется If-Match"
 // @Security BearerAuth
 // @Router /api/v1/modules/{identity}/commits [post]
-func (h *Handler) publishCommit(c *fiber.Ctx) error {
-	expected, err := draftIfMatch(c)
+func (h *Handler) createCommit(c *fiber.Ctx) error {
+	expected, err := sequenceIfMatch(c)
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
-	var request PublishRequest
+	var request CommitRequest
 	if err := json.Unmarshal(c.Body(), &request); err != nil {
 		return respond.WriteErrorResponse(c, domainerrors.InvalidInput("invalid_json", "Request body must contain message"))
 	}
-	result, created, err := h.usecase.PublishCommit(c.UserContext(), c.Params("identity"), expected, request.Message, request.Delivered)
+	result, created, err := h.usecase.Commit(c.UserContext(), c.Params("identity"), expected, request.Message)
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}
@@ -336,7 +336,7 @@ func (h *Handler) publishCommit(c *fiber.Ctx) error {
 	if created {
 		status = fiber.StatusCreated
 	}
-	return c.Status(status).JSON(PublishResponse{ModuleCommit: result, Created: created})
+	return c.Status(status).JSON(CommitResponse{ModuleCommit: result, Created: created})
 }
 
 // @Summary Изменения коммита модуля
@@ -359,19 +359,19 @@ func (h *Handler) commitDiff(c *fiber.Ctx) error {
 }
 
 // @Summary Восстановить содержимое коммита модуля
-// @Description Публикует содержимое выбранного коммита новым текущим коммитом и приводит черновик к нему. Рабочие пространства и их коммиты не меняются.
+// @Description Возвращает модуль к содержимому выбранного коммита: изменения записываются ревизиями, подписчики сразу видят восстановленное состояние, создаётся коммит restore. Ничего не теряется — восстановление можно отменить. Рабочие пространства и их коммиты не меняются.
 // @ID restoreModuleCommit
 // @Tags Модули
 // @Param identity path string true "Идентификатор модуля"
 // @Param commit path string true "ID коммита"
-// @Param If-Match header string true "ETag черновика draft:<sequence>"
+// @Param If-Match header string true "ETag модуля module:<changeSequence>"
 // @Success 201 {object} entities.ModuleCommit
-// @Failure 409 {object} shared.ErrorResponse "Черновик изменился"
+// @Failure 409 {object} shared.ErrorResponse "Модуль изменился"
 // @Failure 428 {object} shared.ErrorResponse "Требуется If-Match"
 // @Security BearerAuth
 // @Router /api/v1/modules/{identity}/commits/{commit}/restore [post]
 func (h *Handler) restoreCommit(c *fiber.Ctx) error {
-	expected, err := draftIfMatch(c)
+	expected, err := sequenceIfMatch(c)
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
@@ -380,6 +380,62 @@ func (h *Handler) restoreCommit(c *fiber.Ctx) error {
 		return respond.RespondDomainError(c, nil, err)
 	}
 	return c.Status(fiber.StatusCreated).JSON(result)
+}
+
+// @Summary История изменений модуля
+// @Description Ревизии документов, папок и ресурсов модуля от новых к старым. committed=false — изменения после последнего коммита. after/upTo выбирают изменения одного коммита по changeSequence.
+// @ID listModuleRevisions
+// @Tags Модули
+// @Param identity path string true "Идентификатор модуля"
+// @Param kind query string false "document, folder или resource"
+// @Param type query string false "Коллекция документа"
+// @Param entity query string false "ID сущности"
+// @Param after query int false "Только changeSequence больше значения"
+// @Param upTo query int false "Только changeSequence не больше значения"
+// @Param limit query int false "Размер страницы" default(50)
+// @Param offset query int false "Смещение" default(0)
+// @Success 200 {object} RevisionListResponse
+// @Failure 403 {object} shared.ErrorResponse "Требуется администратор платформы"
+// @Failure 404 {object} shared.ErrorResponse "Модуль не найден"
+// @Security BearerAuth
+// @Router /api/v1/modules/{identity}/revisions [get]
+func (h *Handler) revisions(c *fiber.Ctx) error {
+	limit, offset, err := shared.LimitOffset(c)
+	if err != nil {
+		return respond.WriteErrorResponse(c, err)
+	}
+	filter := entities.ModuleRevisionFilter{Kind: c.Query("kind"), Type: c.Query("type"), EntityID: c.Query("entity"), Limit: limit, Offset: offset}
+	filter.AfterSequence = int64(c.QueryInt("after", 0))
+	filter.UpToSequence = int64(c.QueryInt("upTo", 0))
+	items, total, err := h.usecase.Revisions(c.UserContext(), c.Params("identity"), filter)
+	if err != nil {
+		return respond.RespondDomainError(c, nil, err)
+	}
+	return c.JSON(RevisionListResponse{Items: items, Total: total})
+}
+
+// @Summary Восстановить ревизию модуля
+// @Description Возвращает документ, папку или ресурс к состоянию выбранной ревизии, в том числе удалённую сущность. Восстановление записывается новой ревизией и сразу видно подписчикам.
+// @ID restoreModuleRevision
+// @Tags Модули
+// @Param identity path string true "Идентификатор модуля"
+// @Param revision path string true "ID ревизии"
+// @Param If-Match header string true "ETag модуля module:<changeSequence>"
+// @Success 201 {object} RevisionRestoreResponse
+// @Failure 409 {object} shared.ErrorResponse "Модуль изменился или имя занято"
+// @Failure 428 {object} shared.ErrorResponse "Требуется If-Match"
+// @Security BearerAuth
+// @Router /api/v1/modules/{identity}/revisions/{revision}/restore [post]
+func (h *Handler) restoreRevision(c *fiber.Ctx) error {
+	expected, err := sequenceIfMatch(c)
+	if err != nil {
+		return respond.WriteErrorResponse(c, err)
+	}
+	result, err := h.usecase.RestoreRevision(c.UserContext(), c.Params("identity"), c.Params("revision"), expected)
+	if err != nil {
+		return respond.RespondDomainError(c, nil, err)
+	}
+	return c.Status(fiber.StatusCreated).JSON(RevisionRestoreResponse{Revision: result})
 }
 
 // @Summary Где используется модуль

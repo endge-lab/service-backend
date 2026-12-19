@@ -36,17 +36,17 @@ func scanModuleFolder(row scanner) (entities.ModuleFolder, error) {
 func (r *EndgeRepository) LockModule(ctx context.Context, moduleID string) (int64, *string, error) {
 	var sequence int64
 	var published *string
-	err := r.executor(ctx).QueryRow(ctx, `SELECT draft_sequence,published_commit_id::text FROM modules WHERE id=$1 FOR UPDATE`, moduleID).Scan(&sequence, &published)
+	err := r.executor(ctx).QueryRow(ctx, `SELECT change_sequence,head_commit_id::text FROM modules WHERE id=$1 FOR UPDATE`, moduleID).Scan(&sequence, &published)
 	return sequence, published, repositoryError(err)
 }
 
-// BumpModuleDraft advances the draft sequence when the expected value still matches.
-func (r *EndgeRepository) BumpModuleDraft(ctx context.Context, moduleID string, expected *int64) (int64, error) {
+// BumpModuleSequence advances the draft sequence when the expected value still matches.
+func (r *EndgeRepository) BumpModuleSequence(ctx context.Context, moduleID string, expected *int64) (int64, error) {
 	var sequence int64
-	query := `UPDATE modules SET draft_sequence=draft_sequence+1 WHERE id=$1 RETURNING draft_sequence`
+	query := `UPDATE modules SET change_sequence=change_sequence+1 WHERE id=$1 RETURNING change_sequence`
 	args := []any{moduleID}
 	if expected != nil {
-		query = `UPDATE modules SET draft_sequence=draft_sequence+1 WHERE id=$1 AND draft_sequence=$2 RETURNING draft_sequence`
+		query = `UPDATE modules SET change_sequence=change_sequence+1 WHERE id=$1 AND change_sequence=$2 RETURNING change_sequence`
 		args = append(args, *expected)
 	}
 	err := r.executor(ctx).QueryRow(ctx, query, args...).Scan(&sequence)
@@ -201,7 +201,7 @@ func (r *EndgeRepository) UpdateModuleDocument(ctx context.Context, moduleID str
 }
 
 // HardDeleteModuleDraftContent clears the draft before a restore writes a commit snapshot.
-func (r *EndgeRepository) ReplaceModuleDraft(ctx context.Context, moduleID, actor string, snapshot entities.ModuleCommitSnapshot) error {
+func (r *EndgeRepository) ReplaceModuleState(ctx context.Context, moduleID, actor string, snapshot entities.ModuleCommitSnapshot) error {
 	// Soft-delete everything absent from the snapshot; upsert present rows keeping ids.
 	if _, err := r.executor(ctx).Exec(ctx, `UPDATE module_documents SET deleted_at=COALESCE(deleted_at,NOW()),active=FALSE,updated_by=$2,updated_at=NOW(),revision=revision+1 WHERE module_id=$1 AND deleted_at IS NULL`, moduleID, actor); err != nil {
 		return err
@@ -327,37 +327,76 @@ func (r *EndgeRepository) upsertModuleResource(ctx context.Context, moduleID str
 	return moduleWriteError(err)
 }
 
-func (r *EndgeRepository) InsertModuleDocumentRevision(ctx context.Context, moduleID string, document entities.ModuleDocument, sequence int64, operation string, origin *string, snapshot json.RawMessage, checksum, actor string) error {
-	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_document_revisions(module_id,document_type,document_id,document_identity,revision_number,draft_sequence,operation,origin_workspace_id,snapshot,checksum,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		moduleID, document.Type, document.ID, document.Identity, document.Revision, sequence, operation, origin, snapshot, checksum, actor)
+// InsertModuleRevision appends one immutable entry to the module history.
+func (r *EndgeRepository) InsertModuleRevision(ctx context.Context, moduleID string, value entities.ModuleRevision) error {
+	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_revisions(module_id,change_sequence,entity_kind,entity_type,entity_id,entity_identity,display_name,revision_number,operation,origin_workspace_id,snapshot,checksum,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		moduleID, value.ChangeSequence, value.Kind, value.Type, value.EntityID, value.Identity, value.DisplayName, value.Revision, value.Operation, value.OriginWorkspace, value.Snapshot, checksumOf(value.Snapshot), value.CreatedBy.ID)
 	return err
 }
 
 // CopyWorkspaceDocumentHistory carries existing workspace revisions over to the module on transfer.
 func (r *EndgeRepository) CopyWorkspaceDocumentHistory(ctx context.Context, moduleID, workspaceID, kind, documentID string, sequence int64) error {
-	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_document_revisions(module_id,document_type,document_id,document_identity,revision_number,draft_sequence,operation,origin_workspace_id,snapshot,checksum,created_by,created_at)
-		SELECT $1,document_type,document_id,document_identity,revision_number,$5,'history',workspace_id,snapshot,checksum,created_by,created_at
+	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_revisions(module_id,change_sequence,entity_kind,entity_type,entity_id,entity_identity,display_name,revision_number,operation,origin_workspace_id,snapshot,checksum,created_by,created_at)
+		SELECT $1,$5,'document',document_type,document_id::text,document_identity,COALESCE(snapshot->>'displayName',document_identity),revision_number,'history',workspace_id,snapshot,checksum,created_by,created_at
 		FROM document_revisions WHERE workspace_id=$2 AND document_type=$3 AND document_id=$4 ORDER BY revision_number`, moduleID, workspaceID, kind, documentID, sequence)
 	return err
 }
 
-func (r *EndgeRepository) ListModuleDocumentRevisions(ctx context.Context, moduleID, kind, documentID string, limit int) ([]entities.ModuleDocumentRevision, error) {
-	rows, err := r.executor(ctx).Query(ctx, `SELECT x.revision_number,x.operation,w.identity,x.created_at,`+actorScan("u")+` FROM module_document_revisions x JOIN service_users u ON u.id=x.created_by LEFT JOIN workspaces w ON w.id=x.origin_workspace_id WHERE x.module_id=$1 AND x.document_type=$2 AND x.document_id=$3 ORDER BY x.created_at DESC,x.revision_number DESC LIMIT $4`, moduleID, kind, documentID, limit)
+const moduleRevisionSelect = `SELECT x.id::text,x.change_sequence,x.entity_kind,x.entity_type,x.entity_id,x.entity_identity,x.display_name,x.revision_number,x.operation,w.identity,
+	x.change_sequence <= COALESCE(hc.change_sequence,0),x.created_at,` + "%s" + `,%s
+	FROM module_revisions x JOIN service_users u ON u.id=x.created_by LEFT JOIN workspaces w ON w.id=x.origin_workspace_id
+	JOIN modules m ON m.id=x.module_id LEFT JOIN module_commits hc ON hc.id=m.head_commit_id`
+
+func scanModuleRevision(row scanner) (entities.ModuleRevision, error) {
+	var value entities.ModuleRevision
+	var actor, snapshot []byte
+	err := row.Scan(&value.ID, &value.ChangeSequence, &value.Kind, &value.Type, &value.EntityID, &value.Identity, &value.DisplayName, &value.Revision, &value.Operation, &value.OriginWorkspace, &value.Committed, &value.CreatedAt, &actor, &snapshot)
 	if err != nil {
-		return nil, err
+		return value, repositoryError(err)
+	}
+	_ = json.Unmarshal(actor, &value.CreatedBy)
+	if len(snapshot) > 0 {
+		value.Snapshot = snapshot
+	}
+	return value, nil
+}
+
+// ListModuleRevisions returns the module history newest first with the total count.
+func (r *EndgeRepository) ListModuleRevisions(ctx context.Context, moduleID string, filter entities.ModuleRevisionFilter) ([]entities.ModuleRevision, int, error) {
+	where := ` WHERE x.module_id=$1 AND ($2='' OR x.entity_kind=$2) AND ($3='' OR x.entity_type=$3) AND ($4='' OR x.entity_id=$4) AND x.change_sequence>$5 AND ($6<=0 OR x.change_sequence<=$6)`
+	args := []any{moduleID, filter.Kind, filter.Type, filter.EntityID, filter.AfterSequence, filter.UpToSequence}
+	var total int
+	if err := r.executor(ctx).QueryRow(ctx, `SELECT COUNT(*) FROM module_revisions x`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.executor(ctx).Query(ctx, fmt.Sprintf(moduleRevisionSelect, actorScan("u"), "NULL::jsonb")+where+` ORDER BY x.change_sequence DESC,x.created_at DESC,x.revision_number DESC LIMIT $7 OFFSET $8`, append(args, limit, filter.Offset)...)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer rows.Close()
-	result := []entities.ModuleDocumentRevision{}
+	result := []entities.ModuleRevision{}
 	for rows.Next() {
-		var value entities.ModuleDocumentRevision
-		var actor []byte
-		if err = rows.Scan(&value.Revision, &value.Operation, &value.OriginWorkspace, &value.CreatedAt, &actor); err != nil {
-			return nil, err
+		value, scanErr := scanModuleRevision(rows)
+		if scanErr != nil {
+			return nil, 0, scanErr
 		}
-		_ = json.Unmarshal(actor, &value.CreatedBy)
 		result = append(result, value)
 	}
-	return result, rows.Err()
+	return result, total, rows.Err()
+}
+
+// GetModuleRevision returns one history entry with its snapshot.
+func (r *EndgeRepository) GetModuleRevision(ctx context.Context, moduleID, id string) (entities.ModuleRevision, error) {
+	return scanModuleRevision(r.executor(ctx).QueryRow(ctx, fmt.Sprintf(moduleRevisionSelect, actorScan("u"), "x.snapshot")+` WHERE x.module_id=$1 AND x.id::text=$2`, moduleID, id))
+}
+
+func checksumOf(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // Artifacts.
@@ -420,10 +459,11 @@ func (r *EndgeRepository) ListModuleArtifacts(ctx context.Context, moduleID stri
 	return result, rows.Err()
 }
 
-// ModuleArtifactInCommit reports whether any commit of the module references the artifact.
-func (r *EndgeRepository) ModuleArtifactInCommit(ctx context.Context, moduleID, artifactID string) (bool, error) {
+// ModuleArtifactInUse reports whether a current resource or any commit of the module references the artifact.
+func (r *EndgeRepository) ModuleArtifactInUse(ctx context.Context, moduleID, artifactID string) (bool, error) {
 	var found bool
-	err := r.executor(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM module_commit_resources cr JOIN module_commits c ON c.id=cr.commit_id WHERE c.module_id=$1 AND cr.artifact_id::text=$2)`, moduleID, artifactID).Scan(&found)
+	err := r.executor(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM module_resources WHERE module_id=$1 AND deleted_at IS NULL AND artifact_id::text=$2)
+		OR EXISTS(SELECT 1 FROM module_commit_resources cr JOIN module_commits c ON c.id=cr.commit_id WHERE c.module_id=$1 AND cr.artifact_id::text=$2)`, moduleID, artifactID).Scan(&found)
 	return found, err
 }
 
@@ -435,8 +475,8 @@ func (r *EndgeRepository) InsertModuleCommit(ctx context.Context, moduleID strin
 		return value, err
 	}
 	value.Sequence = sequence
-	if _, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_commits(id,module_id,parent_commit_id,sequence,draft_sequence,message,operation,restored_from_id,content_hash,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		value.ID, moduleID, value.ParentCommitID, sequence, value.DraftSequence, value.Message, value.Operation, value.RestoredFromID, value.ContentHash, value.CreatedBy.ID); err != nil {
+	if _, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_commits(id,module_id,parent_commit_id,sequence,change_sequence,message,operation,restored_from_id,content_hash,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		value.ID, moduleID, value.ParentCommitID, sequence, value.ChangeSequence, value.Message, value.Operation, value.RestoredFromID, value.ContentHash, value.CreatedBy.ID); err != nil {
 		return value, err
 	}
 	for _, folder := range snapshot.Folders {
@@ -457,20 +497,20 @@ func (r *EndgeRepository) InsertModuleCommit(ctx context.Context, moduleID strin
 			return value, err
 		}
 	}
-	if _, err := r.executor(ctx).Exec(ctx, `UPDATE modules SET published_commit_id=$2 WHERE id=$1`, moduleID, value.ID); err != nil {
+	if _, err := r.executor(ctx).Exec(ctx, `UPDATE modules SET head_commit_id=$2 WHERE id=$1`, moduleID, value.ID); err != nil {
 		return value, err
 	}
 	return r.GetModuleCommit(ctx, moduleID, value.ID, false)
 }
 
-const moduleCommitSelect = `SELECT c.id::text,c.parent_commit_id::text,c.sequence,c.draft_sequence,c.message,c.operation,c.restored_from_id::text,c.content_hash,%s,c.created_at,(m.published_commit_id=c.id)
+const moduleCommitSelect = `SELECT c.id::text,c.parent_commit_id::text,c.sequence,c.change_sequence,c.message,c.operation,c.restored_from_id::text,c.content_hash,%s,c.created_at,(m.head_commit_id=c.id)
 	FROM module_commits c JOIN modules m ON m.id=c.module_id JOIN service_users u ON u.id=c.created_by`
 
 func scanModuleCommit(row scanner) (entities.ModuleCommit, error) {
 	var value entities.ModuleCommit
 	var actor []byte
 	var current *bool
-	if err := row.Scan(&value.ID, &value.ParentCommitID, &value.Sequence, &value.DraftSequence, &value.Message, &value.Operation, &value.RestoredFromID, &value.ContentHash, &actor, &value.CreatedAt, &current); err != nil {
+	if err := row.Scan(&value.ID, &value.ParentCommitID, &value.Sequence, &value.ChangeSequence, &value.Message, &value.Operation, &value.RestoredFromID, &value.ContentHash, &actor, &value.CreatedAt, &current); err != nil {
 		return value, repositoryError(err)
 	}
 	value.Current = current != nil && *current
@@ -725,7 +765,7 @@ func moduleWriteError(err error) error {
 func (r *EndgeRepository) LockModuleRead(ctx context.Context, moduleID string) (int64, *string, error) {
 	var sequence int64
 	var published *string
-	err := r.executor(ctx).QueryRow(ctx, `SELECT draft_sequence,published_commit_id::text FROM modules WHERE id=$1`, moduleID).Scan(&sequence, &published)
+	err := r.executor(ctx).QueryRow(ctx, `SELECT change_sequence,head_commit_id::text FROM modules WHERE id=$1`, moduleID).Scan(&sequence, &published)
 	return sequence, published, repositoryError(err)
 }
 

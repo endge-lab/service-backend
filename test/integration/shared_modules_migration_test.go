@@ -27,12 +27,12 @@ func TestSharedModulesMigrationKeepsLegacyCatalog(t *testing.T) {
 	if err := database.MigrateUp(ctx); err != nil {
 		t.Fatalf("migrate shared modules: %v", err)
 	}
-	var versions, draft int
-	if err := database.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM module_versions), (SELECT draft_sequence FROM modules WHERE identity='legacy-ui')`).Scan(&versions, &draft); err != nil {
+	var versions, sequence int
+	if err := database.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM module_versions), (SELECT change_sequence FROM modules WHERE identity='legacy-ui')`).Scan(&versions, &sequence); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 1 || draft != 0 {
-		t.Fatalf("legacy catalog must be preserved: versions=%d draft=%d", versions, draft)
+	if versions != 1 || sequence != 0 {
+		t.Fatalf("legacy catalog must be preserved: versions=%d sequence=%d", versions, sequence)
 	}
 
 	if err := exec(`INSERT INTO modules(id,identity,name,description,updated_by) VALUES ('00000000-0000-0000-0000-0000000000a2','other','Other','',$1)`, user); err != nil {
@@ -66,5 +66,65 @@ func TestSharedModulesMigrationKeepsLegacyCatalog(t *testing.T) {
 	}
 	if err = database.MigrateDownTo(ctx, 79); err != nil {
 		t.Fatalf("down migration: %v", err)
+	}
+}
+
+func TestLiveSharedModulesMigrationPreservesModuleHistory(t *testing.T) {
+	database := postgresSuite.NewDatabaseAt(t, 80)
+	ctx := context.Background()
+	const userID = "00000000-0000-0000-0000-000000000001"
+	const moduleID = "00000000-0000-0000-0000-0000000000a1"
+	const commitID = "00000000-0000-0000-0000-0000000000b1"
+	const documentID = "00000000-0000-0000-0000-0000000000c1"
+	const revisionID = "00000000-0000-0000-0000-0000000000d1"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.Pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	exec(`INSERT INTO modules (id, identity, name, description, updated_by, draft_sequence)
+		VALUES ($1, 'airport-catalog', 'Airports', '', $2, 4)`, moduleID, userID)
+	exec(`INSERT INTO module_commits (id, module_id, sequence, draft_sequence, message, operation, content_hash, created_by)
+		VALUES ($1, $2, 1, 3, 'Airport types', 'publish', repeat('a',64), $3)`, commitID, moduleID, userID)
+	exec(`UPDATE modules SET published_commit_id = $1 WHERE id = $2`, commitID, moduleID)
+	exec(`INSERT INTO module_document_revisions (id, module_id, document_type, document_id,
+		document_identity, revision_number, draft_sequence, operation, snapshot, checksum, created_by)
+		VALUES ($1, $2, 'types', $3, 'Airport', 1, 3, 'create', '{"displayName":"Airport name"}', 'checksum', $4)`,
+		revisionID, moduleID, documentID, userID)
+
+	if err := database.MigrateUp(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var sequence, checkpointSequence int
+	var head, operation string
+	if err := database.Pool.QueryRow(ctx, `SELECT m.change_sequence, m.head_commit_id::text, c.change_sequence, c.operation
+		FROM modules m JOIN module_commits c ON c.id = m.head_commit_id WHERE m.id = $1`, moduleID).
+		Scan(&sequence, &head, &checkpointSequence, &operation); err != nil {
+		t.Fatal(err)
+	}
+	if sequence != 4 || head != commitID || checkpointSequence != 3 || operation != "commit" {
+		t.Fatalf("unexpected module checkpoint: sequence=%d head=%s checkpointSequence=%d operation=%s",
+			sequence, head, checkpointSequence, operation)
+	}
+	var kind, entityType, entityID, displayName, checksum string
+	if err := database.Pool.QueryRow(ctx, `SELECT entity_kind, entity_type, entity_id, display_name, checksum
+		FROM module_revisions WHERE id = $1`, revisionID).Scan(&kind, &entityType, &entityID, &displayName, &checksum); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "document" || entityType != "types" || entityID != documentID || displayName != "Airport name" || checksum != "checksum" {
+		t.Fatalf("unexpected revision: kind=%s type=%s id=%s displayName=%s checksum=%s",
+			kind, entityType, entityID, displayName, checksum)
+	}
+
+	if err := database.MigrateDownTo(ctx, 80); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Pool.QueryRow(ctx, `SELECT operation FROM module_commits WHERE id = $1`, commitID).Scan(&operation); err != nil {
+		t.Fatal(err)
+	}
+	if operation != "publish" {
+		t.Fatalf("unexpected operation after downgrade: %s", operation)
 	}
 }
