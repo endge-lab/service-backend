@@ -470,6 +470,7 @@ func (t *tools) getWorkspace(ctx context.Context, _ *mcp.CallToolRequest, in wor
 		DomainVersion string                      `json:"domainVersion"`
 		Workspace     map[string]any              `json:"workspace"`
 		Documents     map[string][]map[string]any `json:"documents"`
+		Modules       []map[string]any            `json:"modules"`
 	}
 	if err = json.Unmarshal(raw, &snapshot); err != nil {
 		return errorResult(t.logger, tool, domainerrors.Wrap(err, "snapshot_mapping_failed", "Не удалось разобрать snapshot", 500))
@@ -488,7 +489,23 @@ func (t *tools) getWorkspace(ctx context.Context, _ *mcp.CallToolRequest, in wor
 			workspace[key] = value
 		}
 	}
-	return jsonResult(map[string]any{"workspace": workspace, "domainVersion": snapshot.DomainVersion, "documents": collections})
+	modules := make([]map[string]any, 0, len(snapshot.Modules))
+	for _, module := range snapshot.Modules {
+		documents, _ := module["documents"].(map[string]any)
+		summaries := map[string][]map[string]any{}
+		for name, raw := range documents {
+			items, _ := raw.([]any)
+			for _, value := range items {
+				if item, ok := value.(map[string]any); ok {
+					summary := summarize(item)
+					summary["exported"] = item["exported"]
+					summaries[name] = append(summaries[name], summary)
+				}
+			}
+		}
+		modules = append(modules, map[string]any{"identity": module["identity"], "name": module["name"], "archived": module["archived"], "commit": module["commit"], "documents": summaries, "resources": module["resources"]})
+	}
+	return jsonResult(map[string]any{"workspace": workspace, "domainVersion": snapshot.DomainVersion, "documents": collections, "modules": modules})
 }
 
 func (t *tools) commitPlan(ctx context.Context, _ *mcp.CallToolRequest, in workspaceInput) (*mcp.CallToolResult, any, error) {

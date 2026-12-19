@@ -50,7 +50,24 @@ func (s *Coordinator) RestoreCommit(ctx context.Context, id string, expected int
 	if err = json.Unmarshal(raw, &bundle); err != nil {
 		return nil, err
 	}
-	return s.restoreBundle(ctx, bundle, expected, "commit_restore", "Restore commit "+id)
+	if s.modules == nil {
+		return s.restoreBundle(ctx, bundle, expected, "commit_restore", "Restore commit "+id)
+	}
+	current, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Workspace history owns module links: restoring a commit restores the links it
+	// captured in the same transaction. Shared module content is never rolled back.
+	var result *entities.Commit
+	err = s.tx.WithinTransaction(ctx, func(txctx context.Context) error {
+		var txErr error
+		if result, txErr = s.restoreBundle(txctx, bundle, expected, "commit_restore", "Restore commit "+id); txErr != nil {
+			return txErr
+		}
+		return s.modules.RestoreCommitLinks(txctx, scope.Workspace.ID, id, current.User.ID)
+	})
+	return result, err
 }
 
 // Export экспортирует состояние рабочего пространства в переносимый пакет.
@@ -82,6 +99,22 @@ func (s *Coordinator) ReadLive(ctx context.Context, matches func(string) bool) (
 			}
 		}
 		result, txErr = s.repository.ExportLiveWorkspace(txctx, scope.Workspace.ID)
+		if txErr != nil || s.modules == nil {
+			return txErr
+		}
+		views, txErr := s.modules.LiveModules(txctx, scope.Workspace.ID)
+		if txErr != nil || len(views) == 0 {
+			return txErr
+		}
+		var body map[string]json.RawMessage
+		if txErr = json.Unmarshal(result, &body); txErr != nil {
+			return txErr
+		}
+		body["modules"], txErr = json.Marshal(views)
+		if txErr != nil {
+			return txErr
+		}
+		result, txErr = json.Marshal(body)
 		return txErr
 	})
 	return version, result, err

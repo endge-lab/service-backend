@@ -1210,10 +1210,13 @@ codes:
       - internal/usecase/workspaces/commands.go
   - code: if_match_invalid
     status: 400
-    defaultMessage: If-Match must contain a positive revision
+    defaultMessage: If-Match must be the module draft ETag
+    otherMessages:
+      - If-Match must contain a positive revision
     meaning: If-Match не содержит положительную revision.
     action: Передайте в If-Match число revision из последнего чтения документа (например "3") и повторите.
     sources:
+      - internal/api/http/v1/modules/transport.go
       - internal/api/http/v1/shared/transport.go
   - code: import_owner_changed
     status: 409
@@ -1293,13 +1296,23 @@ codes:
       - internal/api/http/mcp/result.go
   - code: invalid_json
     status: 400
-    defaultMessage: changes must be a JSON object
+    defaultMessage: Request body must be a JSON object
     otherMessages:
+      - Request body must be a folder object
+      - Request body must be a resource object
+      - Request body must be a transfer plan
+      - Request body must contain identity and name
+      - Request body must contain message
+      - changes must be a JSON object
       - document must be a JSON object
     meaning: Аргумент MCP-инструмента (document или changes) должен быть JSON-объектом.
     action: Не повторяйте запрос без изменений. Исправьте поле, названное в message (и в details.field, если оно есть), по схеме операции в OpenAPI и отправьте запрос снова.
     sources:
       - internal/api/http/mcp/tools.go
+      - internal/api/http/v1/modules/handler.go
+      - internal/api/http/v1/modules/handler_content.go
+      - internal/api/http/v1/workspace_module/handler.go
+      - internal/usecase/modules/content.go
   - code: last_platform_admin_required
     status: 409
     defaultMessage: The last Platform Admin cannot be removed
@@ -1386,44 +1399,226 @@ codes:
     sources:
       - internal/api/http/v1/modules/transport.go
       - internal/usecase/modules/usecase.go
+  - code: module_archived
+    status: 409
+    defaultMessage: Archived modules are read-only; restore the module first
+    otherMessages:
+      - Archived modules cannot be connected
+    meaning: 'Модуль находится в архиве: он доступен существующим подключениям, но не редактируется и не подключается заново.'
+    action: Восстановите модуль (POST /api/v1/modules/{identity}/restore) или выберите активный модуль. Отключение архивного модуля разрешено.
+    sources:
+      - internal/usecase/modules/content.go
+      - internal/usecase/modules/links.go
+  - code: module_artifact_invalid
+    status: 400
+    defaultMessage: ""
+    meaning: ZIP артефакта не соответствует формату 3.
+    action: Передайте manifest.json с identity модуля, formatVersion 3, hostApi 1 и exports (id, kind, contract, entrypoint), module.js и необязательный module.css.
+    sources:
+      - internal/usecase/modules/artifacts.go
   - code: module_asset_not_found
     status: 404
     defaultMessage: Module asset not found
     meaning: Запрошенный файл отсутствует в опубликованной версии.
     action: Получите метаданные версии и используйте адрес из assets.
     sources:
+      - internal/usecase/modules/artifacts.go
       - internal/usecase/modules/usecase.go
+  - code: module_collection_unsupported
+    status: 400
+    defaultMessage: This document kind cannot be owned by a module
+    otherMessages:
+      - This document kind stays in the workspace
+    meaning: Этот вид документа принадлежит рабочему пространству и не может принадлежать модулю.
+    action: Оставьте документ в рабочем пространстве. Модуль владеет types, queries, stores, updates, compositions, components, computations, converters, filters, styles, i18n-bundles, mocks и data-views.
+    sources:
+      - internal/usecase/documents/module_contract.go
+      - internal/usecase/modules/transfer.go
+  - code: module_commit_message_invalid
+    status: 400
+    defaultMessage: Commit message is required
+    meaning: У публикации нет сообщения коммита.
+    action: Передайте непустой message длиной до 2000 символов.
+    sources:
+      - internal/usecase/modules/content.go
   - code: module_conflict
     status: 409
     defaultMessage: Module identity, revision or version conflicts with the catalog
     meaning: Идентификатор занят активным модулем, ревизия устарела или версия уже опубликована с другими байтами.
-    action: Для активного модуля добавьте версию из его карточки. Для изменённого ZIP выберите свободную версию. При конфликте ревизии обновите карточку.
+    action: Откройте существующий модуль или выберите свободный identity. При конфликте ревизии обновите карточку. Для изменённого ZIP в устаревшем API выберите свободную версию.
     sources:
       - internal/usecase/modules/usecase.go
+  - code: module_document_identity_invalid
+    status: 400
+    defaultMessage: Document identity inside a module must not contain ':'
+    meaning: Identity документа модуля содержит двоеточие.
+    action: Используйте identity без ':'. Квалифицированная ссылка module:entity формируется автоматически.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_entity_not_found
+    status: 404
+    defaultMessage: Module, folder, document, resource or commit not found
+    meaning: Модуль, его папка, документ, ресурс или коммит не найдены.
+    action: Перечитайте черновик GET /api/v1/modules/{identity}/draft или историю и используйте существующий identity.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_folder_cycle
+    status: 400
+    defaultMessage: Folder cannot be its own parent
+    otherMessages:
+      - Folder parent would create a cycle
+    meaning: Новый родитель папки создал бы цикл.
+    action: Выберите родителя вне поддерева переносимой папки.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_folder_invalid
+    status: 400
+    defaultMessage: Folder identity and displayName are required
+    meaning: Папка модуля без identity или названия либо identity содержит ':'.
+    action: Укажите identity и displayName до 160 символов.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_folder_parent_invalid
+    status: 400
+    defaultMessage: Parent folder must be an active folder of the same module
+    otherMessages:
+      - Target folder must be an active folder of the module
+    meaning: Родительская или целевая папка не является активной папкой этого же модуля.
+    action: Возьмите identity папки из черновика того же модуля или не передавайте поле, чтобы использовать корень модуля.
+    sources:
+      - internal/usecase/modules/content.go
+      - internal/usecase/modules/transfer.go
   - code: module_metadata_invalid
     status: 400
     defaultMessage: Invalid module identity, name or description
     otherMessages:
+      - Module identity must be lowercase kebab-case
       - Provide a name or description
     meaning: Поля карточки модуля отсутствуют или не проходят проверку.
     action: Укажите identity в нижнем регистре, название и необязательное описание в пределах лимита.
     sources:
       - internal/api/http/v1/modules/handler.go
+      - internal/usecase/modules/content.go
       - internal/usecase/modules/usecase.go
   - code: module_not_found
     status: 404
     defaultMessage: Module or version not found
-    meaning: Модуль или его версия отсутствуют в глобальном каталоге Backend.
-    action: Проверьте identity и точный номер опубликованной версии.
+    meaning: Модуль отсутствует в глобальном каталоге Backend или устаревший API не нашёл запрошенную версию ZIP.
+    action: Проверьте identity в каталоге. При обращении к /versions/{version} уточните номер опубликованной версии ZIP.
     sources:
       - internal/usecase/modules/usecase.go
   - code: module_platform_admin_required
     status: 403
     defaultMessage: Publishing modules requires a platform admin session
-    meaning: Изменять каталог и публиковать версии может администратор платформы.
+    meaning: Изменять каталог и публиковать коммиты модулей может администратор платформы.
     action: Используйте сессию администратора платформы.
     sources:
       - internal/usecase/modules/usecase.go
+  - code: module_resource_artifact_invalid
+    status: 400
+    defaultMessage: Artifact does not belong to this module
+    meaning: Артефакт ресурса не принадлежит этому модулю.
+    action: Загрузите артефакт в этот модуль и используйте его id.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_resource_contract_invalid
+    status: 400
+    defaultMessage: Renderer contract must be sfc-renderer:<Primitive>
+    otherMessages:
+      - Timeline preset contract must be timeline-preset
+    meaning: Контракт ресурса не соответствует виду.
+    action: Для renderer используйте sfc-renderer:<Tag>, например sfc-renderer:Table, для timeline-preset — timeline-preset.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_resource_contract_mismatch
+    status: 400
+    defaultMessage: Artifact manifest does not declare this export with the same kind, contract and entrypoint
+    meaning: Manifest артефакта не объявляет экспорт с тем же видом, контрактом и entrypoint.
+    action: Сверьте exports в manifest.json артефакта и поля ресурса.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_resource_definition_invalid
+    status: 400
+    defaultMessage: ""
+    meaning: Декларативный пресет TimelineChart не проходит проверку формата.
+    action: Передайте одно определение пресета с name и допустимыми полями формата 2, без profiles.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_resource_delivery_invalid
+    status: 400
+    defaultMessage: A Timeline preset needs either a declarative definition or a code entrypoint
+    otherMessages:
+      - A renderer is delivered by a code artifact entrypoint
+      - artifactId and entrypoint are set together
+    meaning: Способ поставки ресурса не соответствует виду.
+    action: renderer требует artifactId и entrypoint. timeline-preset требует либо definition, либо artifactId и entrypoint.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_resource_invalid
+    status: 400
+    defaultMessage: Resource id must be kebab-case and label is required
+    meaning: Идентификатор или подпись ресурса некорректны.
+    action: Используйте id в kebab-case и непустой label.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_resource_kind_invalid
+    status: 400
+    defaultMessage: Resource kind must be renderer or timeline-preset
+    meaning: Неизвестный вид ресурса.
+    action: Используйте renderer или timeline-preset.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_revision_conflict
+    status: 409
+    defaultMessage: Module content changed or conflicts with an existing name; reload and retry
+    meaning: Черновик, документ, папка или ресурс модуля изменились после чтения либо имя уже занято.
+    action: Перечитайте черновик модуля, сверьте изменения и повторите запрос с актуальным If-Match.
+    sources:
+      - internal/usecase/modules/content.go
+  - code: module_transfer_name_conflict
+    status: 409
+    defaultMessage: The module already has a document with this identity
+    meaning: В модуле уже есть документ этой коллекции с тем же identity.
+    action: Переименуйте документ в рабочем пространстве или выберите другой модуль. Ничего не изменено.
+    sources:
+      - internal/usecase/modules/transfer.go
+  - code: module_transfer_request_invalid
+    status: 400
+    defaultMessage: Select 1..200 documents and at most 500 rewrites
+    otherMessages:
+      - requestId must be a UUID
+    meaning: План переноса некорректен.
+    action: Передайте requestId (UUID), от 1 до 200 документов и не более 500 переписываемых документов.
+    sources:
+      - internal/usecase/modules/transfer.go
+  - code: module_transfer_request_reused
+    status: 409
+    defaultMessage: requestId was used by another actor
+    meaning: requestId уже использован другим пользователем.
+    action: Создайте новый requestId для своего переноса.
+    sources:
+      - internal/usecase/modules/transfer.go
+  - code: module_transfer_rewrite_missing
+    status: 404
+    defaultMessage: Dependent workspace document is missing
+    meaning: Зависимый документ плана переноса отсутствует.
+    action: Перестройте план переноса по актуальному домену.
+    sources:
+      - internal/usecase/modules/transfer.go
+  - code: module_transfer_source_missing
+    status: 404
+    defaultMessage: Workspace document is missing
+    meaning: Переносимый документ рабочего пространства отсутствует или удалён.
+    action: Перестройте план переноса по актуальному домену.
+    sources:
+      - internal/usecase/modules/transfer.go
+  - code: module_workspace_placement_unsupported
+    status: 400
+    defaultMessage: Module documents use module folders
+    meaning: Документ модуля не использует размещение рабочего пространства.
+    action: Уберите workspaceFolderIdentity и используйте folderIdentity папки модуля.
+    sources:
+      - internal/usecase/documents/module_contract.go
   - code: move_document_deleted
     status: 400
     defaultMessage: Deleted documents cannot be moved
@@ -1591,6 +1786,7 @@ codes:
     action: Прочитайте документ (GET), возьмите revision (или ETag) и повторите запрос с If-Match.
     sources:
       - internal/api/http/v1/domain/handler.go
+      - internal/api/http/v1/modules/transport.go
       - internal/api/http/v1/shared/transport.go
       - internal/usecase/shared/errors.go
       - internal/usecase/workspace_state/support.go
@@ -2170,6 +2366,7 @@ codes:
     sources:
       - internal/api/http/mcp/tools.go
       - internal/api/http/v1/workspace/middleware.go
+      - internal/api/http/v1/workspace_module/handler.go
       - internal/usecase/access_tokens/usecase.go
       - internal/usecase/shared/context.go
       - internal/usecase/workspace_state/coordinator.go

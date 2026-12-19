@@ -101,6 +101,9 @@ func (r *EndgeRepository) CreateCommit(ctx context.Context, v entities.Commit, c
 	if _, err = r.executor(ctx).Exec(ctx, `INSERT INTO workspace_commit_integrations(commit_id,integration_identity,version,configuration) SELECT $1,i.identity,wi.version,wi.configuration FROM workspace_integrations wi JOIN integrations i ON i.id=wi.integration_id WHERE wi.workspace_id=$2`, v.ID, v.WorkspaceID); err != nil {
 		return nil, err
 	}
+	if _, err = r.executor(ctx).Exec(ctx, `INSERT INTO workspace_commit_modules(commit_id,module_identity) SELECT $1,m.identity FROM workspace_modules wm JOIN modules m ON m.id=wm.module_id WHERE wm.workspace_id=$2`, v.ID, v.WorkspaceID); err != nil {
+		return nil, err
+	}
 	for _, c := range changes {
 		_, err = r.executor(ctx).Exec(ctx, `INSERT INTO workspace_commit_changes(commit_id,document_type,document_id,before_revision_id,after_revision_id,operation) VALUES($1,$2,$3,$4,$5,$6)`, v.ID, c.DocumentType, c.DocumentID, c.BeforeRevisionID, c.AfterRevisionID, c.Operation)
 		if err != nil {
@@ -171,4 +174,22 @@ func (r *EndgeRepository) SquashPending(ctx context.Context, workspaceID string,
 		result = append(result, *created)
 	}
 	return result, nil
+}
+
+// CommitModuleLinks returns module identities linked when the commit was created.
+func (r *EndgeRepository) CommitModuleLinks(ctx context.Context, workspaceID, commitID string) ([]string, error) {
+	rows, err := r.executor(ctx).Query(ctx, `SELECT cm.module_identity FROM workspace_commit_modules cm JOIN workspace_commits c ON c.id=cm.commit_id WHERE c.workspace_id=$1 AND c.id=$2 ORDER BY cm.module_identity`, workspaceID, commitID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []string{}
+	for rows.Next() {
+		var identity string
+		if err = rows.Scan(&identity); err != nil {
+			return nil, err
+		}
+		result = append(result, identity)
+	}
+	return result, rows.Err()
 }

@@ -20,7 +20,13 @@ func (r *EndgeRepository) LiveWorkspaceVersion(ctx context.Context, workspaceID 
 			head.id, w.updated_at, actors.version,
 			(SELECT jsonb_agg(jsonb_build_array(i.identity, wi.version, wi.configuration) ORDER BY i.identity)
 			 FROM workspace_integrations wi JOIN integrations i ON i.id = wi.integration_id
-			 WHERE wi.workspace_id = w.id)
+			 WHERE wi.workspace_id = w.id),
+			-- Subscribed modules: identity, visible metadata, archive state and the
+			-- published commit. Publishing a module changes subscriber ETags without
+			-- a write to the subscriber workspace.
+			(SELECT jsonb_agg(jsonb_build_array(m.identity, m.name, m.description, m.deleted_at IS NOT NULL, m.published_commit_id) ORDER BY m.identity)
+			 FROM workspace_modules wm JOIN modules m ON m.id = wm.module_id
+			 WHERE wm.workspace_id = w.id)
 		)::text, 'UTF8')), 'hex')
 		FROM workspaces w
 		LEFT JOIN document_revisions head ON head.workspace_id = w.id AND head.workspace_sequence = w.head_sequence

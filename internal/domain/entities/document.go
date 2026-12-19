@@ -18,8 +18,8 @@ type Document struct {
 	WorkspaceFolderIdentity *string         `json:"workspaceFolderIdentity,omitempty"`
 	ManagedBy               string          `json:"managedBy"`
 	ManagedByID             *string         `json:"managedById,omitempty"`
-	Meta                    json.RawMessage `json:"meta"`
-	Data                    json.RawMessage `json:"data"`
+	Meta                    json.RawMessage `json:"meta" swaggertype:"object"`
+	Data                    json.RawMessage `json:"data" swaggertype:"object"`
 	Active                  bool            `json:"active"`
 	DeletedAt               *time.Time      `json:"deletedAt,omitempty"`
 	Revision                int             `json:"revision"`

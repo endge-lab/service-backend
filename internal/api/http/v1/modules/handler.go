@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"encoding/json"
 	"net/url"
 	"strings"
 
@@ -24,7 +25,7 @@ func NewHandler(usecase UseCase) *Handler {
 // @ID listModules
 // @Tags Модули
 // @Param deleted query boolean false "Показать только удалённые модули"
-// @Success 200 {object} ListResponse "Глобальный каталог"
+// @Success 200 {object} CatalogResponse "Глобальный каталог с публичными экспортами без Source"
 // @Failure 400 {object} shared.ErrorResponse "Некорректный фильтр"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
 // @Failure 403 {object} shared.ErrorResponse "Архив доступен администратору платформы"
@@ -35,14 +36,14 @@ func (h *Handler) list(c *fiber.Ctx) error {
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
-	items, err := h.usecase.List(c.UserContext(), deleted)
+	items, err := h.usecase.Catalog(c.UserContext(), deleted)
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}
 	if items == nil {
-		items = []entities.Module{}
+		items = []entities.ModuleCatalogItem{}
 	}
-	return c.JSON(ListResponse{Items: items, Total: len(items)})
+	return c.JSON(CatalogResponse{Items: items, Total: len(items)})
 }
 
 // @Summary Модуль и список версий
@@ -51,7 +52,7 @@ func (h *Handler) list(c *fiber.Ctx) error {
 // @Tags Модули
 // @Header 200 {string} ETag "Ревизия метаданных"
 // @Param identity path string true "Идентификатор модуля"
-// @Success 200 {object} entities.ModuleDetail "Карточка"
+// @Success 200 {object} DetailResponse "Карточка, legacy-версии, текущий коммит и экспорты"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
 // @Failure 404 {object} shared.ErrorResponse "Объект не найден"
 // @Security BearerAuth
@@ -64,15 +65,19 @@ func (h *Handler) detail(c *fiber.Ctx) error {
 	if result.Versions == nil {
 		result.Versions = []entities.ModuleVersion{}
 	}
+	item, err := h.usecase.CatalogItem(c.UserContext(), c.Params("identity"))
+	if err != nil {
+		return respond.RespondDomainError(c, nil, err)
+	}
 	setRevision(c, result.Revision)
-	return c.JSON(result)
+	return c.JSON(DetailResponse{ModuleDetail: result, Archived: item.Archived, PublishedCommit: item.PublishedCommit, Exports: item.Exports})
 }
 
-// @Summary Создать или восстановить модуль и опубликовать версию
+// @Summary Создать модуль (JSON) или legacy-модуль с ZIP-версией (multipart)
 // @ID createModule
 // @Tags Модули
 // @Description Операция администратора платформы. Каталог общий для всех рабочих пространств. Идентификатор и версия берутся из manifest.json. Архивный модуль с этим identity восстанавливается с переданными названием и описанием. Восстановление сохраняет опубликованные версии и выполняется в одной транзакции с загрузкой ZIP.
-// @Accept multipart/form-data
+// @Accept multipart/form-data,json
 // @Header 201 {string} ETag "Ревизия метаданных"
 // @Param identity formData string false "Ожидаемый идентификатор из manifest.json для совместимости со старыми клиентами"
 // @Param name formData string true "Название"
@@ -86,6 +91,9 @@ func (h *Handler) detail(c *fiber.Ctx) error {
 // @Security BearerAuth
 // @Router /api/v1/modules [post]
 func (h *Handler) create(c *fiber.Ctx) error {
+	if strings.HasPrefix(strings.ToLower(c.Get(fiber.HeaderContentType)), fiber.MIMEApplicationJSON) {
+		return h.createEmpty(c)
+	}
 	data, err := h.readUpload(c)
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
@@ -311,4 +319,18 @@ func sendFile(c *fiber.Ctx, contentType string, data []byte) error {
 	c.Set(fiber.HeaderContentType, contentType)
 	c.Set("X-Content-Type-Options", "nosniff")
 	return c.Send(data)
+}
+
+// createEmpty creates a shared module card without a legacy ZIP version.
+func (h *Handler) createEmpty(c *fiber.Ctx) error {
+	var request CreateRequest
+	if err := json.Unmarshal(c.Body(), &request); err != nil {
+		return respond.WriteErrorResponse(c, domainerrors.InvalidInput("invalid_json", "Request body must contain identity and name"))
+	}
+	result, err := h.usecase.CreateEmpty(c.UserContext(), entities.Module{Identity: request.Identity, Name: request.Name, Description: request.Description})
+	if err != nil {
+		return respond.RespondDomainError(c, nil, err)
+	}
+	setRevision(c, result.Revision)
+	return c.Status(fiber.StatusCreated).JSON(result)
 }
