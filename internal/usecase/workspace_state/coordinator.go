@@ -38,7 +38,19 @@ type Coordinator struct {
 	artifacts     ports.ReleaseArtifactReader
 	keyring       *platformencryption.Keyring
 	schemaVersion int
+	modules       LiveModuleSource
 }
+
+// LiveModuleSource adds the published state of subscribed shared modules to the
+// live domain and restores workspace module links of a commit. It is owned by the
+// modules use case and attached during bootstrap.
+type LiveModuleSource interface {
+	LiveModules(ctx context.Context, workspaceID string) ([]entities.ModulePublishedView, error)
+	RestoreCommitLinks(ctx context.Context, workspaceID, commitID, actorID string) error
+}
+
+// AttachModules connects the shared module source.
+func (s *Coordinator) AttachModules(source LiveModuleSource) { s.modules = source }
 
 // mutationBatchContextKey задаёт закрытый тип ключа контекста для пакета мутаций.
 type mutationBatchContextKey struct{}

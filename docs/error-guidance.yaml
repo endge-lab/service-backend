@@ -119,6 +119,98 @@ dynamic:
 
 codes:
   # --- Каталог модулей ---
+  module_archived:
+    use: fix-field
+    meaning: "Модуль находится в архиве: он доступен существующим подключениям, но не редактируется и не подключается заново."
+    action: "Восстановите модуль (POST /api/v1/modules/{identity}/restore) или выберите активный модуль. Отключение архивного модуля разрешено."
+  module_artifact_invalid:
+    use: fix-field
+    meaning: "ZIP артефакта не соответствует формату 3."
+    action: "Передайте manifest.json с identity модуля, formatVersion 3, hostApi 1 и exports (id, kind, contract, entrypoint), module.js и необязательный module.css."
+  module_collection_unsupported:
+    use: fix-field
+    meaning: "Этот вид документа принадлежит рабочему пространству и не может принадлежать модулю."
+    action: "Оставьте документ в рабочем пространстве. Модуль владеет types, queries, stores, updates, compositions, components, computations, converters, filters, styles, i18n-bundles, mocks и data-views."
+  module_commit_message_invalid:
+    use: fix-field
+    meaning: "У публикации нет сообщения коммита."
+    action: "Передайте непустой message длиной до 2000 символов."
+  module_document_identity_invalid:
+    use: fix-field
+    meaning: "Identity документа модуля содержит двоеточие."
+    action: "Используйте identity без ':'. Квалифицированная ссылка module:entity формируется автоматически."
+  module_entity_not_found:
+    use: not-found
+    meaning: "Модуль, его папка, документ, ресурс или коммит не найдены."
+    action: "Перечитайте черновик GET /api/v1/modules/{identity}/draft или историю и используйте существующий identity."
+  module_folder_cycle:
+    use: fix-field
+    meaning: "Новый родитель папки создал бы цикл."
+    action: "Выберите родителя вне поддерева переносимой папки."
+  module_folder_invalid:
+    use: fix-field
+    meaning: "Папка модуля без identity или названия либо identity содержит ':'."
+    action: "Укажите identity и displayName до 160 символов."
+  module_folder_parent_invalid:
+    use: fix-field
+    meaning: "Родительская или целевая папка не является активной папкой этого же модуля."
+    action: "Возьмите identity папки из черновика того же модуля или не передавайте поле, чтобы использовать корень модуля."
+  module_resource_artifact_invalid:
+    use: fix-field
+    meaning: "Артефакт ресурса не принадлежит этому модулю."
+    action: "Загрузите артефакт в этот модуль и используйте его id."
+  module_resource_contract_invalid:
+    use: fix-field
+    meaning: "Контракт ресурса не соответствует виду."
+    action: "Для renderer используйте sfc-renderer:<Tag>, например sfc-renderer:Table, для timeline-preset — timeline-preset."
+  module_resource_contract_mismatch:
+    use: fix-field
+    meaning: "Manifest артефакта не объявляет экспорт с тем же видом, контрактом и entrypoint."
+    action: "Сверьте exports в manifest.json артефакта и поля ресурса."
+  module_resource_definition_invalid:
+    use: fix-field
+    meaning: "Декларативный пресет TimelineChart не проходит проверку формата."
+    action: "Передайте одно определение пресета с name и допустимыми полями формата 2, без profiles."
+  module_resource_delivery_invalid:
+    use: fix-field
+    meaning: "Способ поставки ресурса не соответствует виду."
+    action: "renderer требует artifactId и entrypoint. timeline-preset требует либо definition, либо artifactId и entrypoint."
+  module_resource_invalid:
+    use: fix-field
+    meaning: "Идентификатор или подпись ресурса некорректны."
+    action: "Используйте id в kebab-case и непустой label."
+  module_resource_kind_invalid:
+    use: fix-field
+    meaning: "Неизвестный вид ресурса."
+    action: "Используйте renderer или timeline-preset."
+  module_revision_conflict:
+    use: fix-field
+    meaning: "Черновик, документ, папка или ресурс модуля изменились после чтения либо имя уже занято."
+    action: "Перечитайте черновик модуля, сверьте изменения и повторите запрос с актуальным If-Match."
+  module_transfer_name_conflict:
+    use: fix-field
+    meaning: "В модуле уже есть документ этой коллекции с тем же identity."
+    action: "Переименуйте документ в рабочем пространстве или выберите другой модуль. Ничего не изменено."
+  module_transfer_request_invalid:
+    use: fix-field
+    meaning: "План переноса некорректен."
+    action: "Передайте requestId (UUID), от 1 до 200 документов и не более 500 переписываемых документов."
+  module_transfer_request_reused:
+    use: fix-field
+    meaning: "requestId уже использован другим пользователем."
+    action: "Создайте новый requestId для своего переноса."
+  module_transfer_rewrite_missing:
+    use: not-found
+    meaning: "Зависимый документ плана переноса отсутствует."
+    action: "Перестройте план переноса по актуальному домену."
+  module_transfer_source_missing:
+    use: not-found
+    meaning: "Переносимый документ рабочего пространства отсутствует или удалён."
+    action: "Перестройте план переноса по актуальному домену."
+  module_workspace_placement_unsupported:
+    use: fix-field
+    meaning: "Документ модуля не использует размещение рабочего пространства."
+    action: "Уберите workspaceFolderIdentity и используйте folderIdentity папки модуля."
   module_archive_invalid:
     use: fix-field
     meaning: "ZIP не соответствует формату модуля или лимиту размера."
@@ -130,18 +222,18 @@ codes:
   module_conflict:
     use: fix-field
     meaning: "Идентификатор занят активным модулем, ревизия устарела или версия уже опубликована с другими байтами."
-    action: "Для активного модуля добавьте версию из его карточки. Для изменённого ZIP выберите свободную версию. При конфликте ревизии обновите карточку."
+    action: "Откройте существующий модуль или выберите свободный identity. При конфликте ревизии обновите карточку. Для изменённого ZIP в устаревшем API выберите свободную версию."
   module_metadata_invalid:
     use: fix-field
     meaning: "Поля карточки модуля отсутствуют или не проходят проверку."
     action: "Укажите identity в нижнем регистре, название и необязательное описание в пределах лимита."
   module_not_found:
     use: not-found
-    meaning: "Модуль или его версия отсутствуют в глобальном каталоге Backend."
-    action: "Проверьте identity и точный номер опубликованной версии."
+    meaning: "Модуль отсутствует в глобальном каталоге Backend или устаревший API не нашёл запрошенную версию ZIP."
+    action: "Проверьте identity в каталоге. При обращении к /versions/{version} уточните номер опубликованной версии ZIP."
   module_platform_admin_required:
     use: platform-role
-    meaning: "Изменять каталог и публиковать версии может администратор платформы."
+    meaning: "Изменять каталог и публиковать коммиты модулей может администратор платформы."
     action: "Используйте сессию администратора платформы."
   # --- Управление доступом ---
   access_grant_id_invalid:

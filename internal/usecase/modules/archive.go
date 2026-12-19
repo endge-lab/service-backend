@@ -203,27 +203,54 @@ type timelinePresetRecipe struct {
 	} `json:"recipe"`
 }
 
+type timelinePresetDefinition struct {
+	Name                  string                          `json:"name"`
+	Attributes            map[string]json.RawMessage      `json:"attributes,omitempty"`
+	Options               map[string]json.RawMessage      `json:"options,omitempty"`
+	Columns               []map[string]json.RawMessage    `json:"columns,omitempty"`
+	ColumnPresentation    map[string]json.RawMessage      `json:"columnPresentation,omitempty"`
+	Markers               map[string]json.RawMessage      `json:"markers,omitempty"`
+	Sorting               map[string]json.RawMessage      `json:"sorting,omitempty"`
+	Grouping              map[string]json.RawMessage      `json:"grouping,omitempty"`
+	GroupAppearance       map[string]json.RawMessage      `json:"groupAppearance,omitempty"`
+	InteractionAppearance map[string]json.RawMessage      `json:"interactionAppearance,omitempty"`
+	Tooltips              map[string]json.RawMessage      `json:"tooltips,omitempty"`
+	Recipes               []timelinePresetRecipe          `json:"recipes,omitempty"`
+	Profiles              map[string]timelinePresetRecipe `json:"profiles,omitempty"`
+}
+
+// validateDeclarativePreset checks one declarative TimelineChart preset (format 2
+// definition) stored as a module resource. Profiles require code and are rejected.
+func validateDeclarativePreset(raw json.RawMessage) error {
+	if len(raw) > maxTimelinePresetsSize {
+		return errors.New("preset definition is too large")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var item timelinePresetDefinition
+	if err := decoder.Decode(&item); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF || strings.TrimSpace(item.Name) == "" || len(item.Name) > 128 || len(item.Profiles) > 0 {
+		return errors.New("a declarative preset needs a name and no code profiles")
+	}
+	seen := make(map[string]bool, len(item.Recipes))
+	for _, recipe := range item.Recipes {
+		if strings.TrimSpace(recipe.ID) == "" || seen[recipe.ID] || len(recipe.Recipe.Layout) == 0 {
+			return fmt.Errorf("invalid or duplicate recipe %q", recipe.ID)
+		}
+		seen[recipe.ID] = true
+	}
+	return nil
+}
+
 func validateTimelinePresetFile(file *zip.File, manifest entities.ModuleManifest) error {
 	reader, err := file.Open()
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
-	var definitions []struct {
-		Name                  string                          `json:"name"`
-		Attributes            map[string]json.RawMessage      `json:"attributes,omitempty"`
-		Options               map[string]json.RawMessage      `json:"options,omitempty"`
-		Columns               []map[string]json.RawMessage    `json:"columns,omitempty"`
-		ColumnPresentation    map[string]json.RawMessage      `json:"columnPresentation,omitempty"`
-		Markers               map[string]json.RawMessage      `json:"markers,omitempty"`
-		Sorting               map[string]json.RawMessage      `json:"sorting,omitempty"`
-		Grouping              map[string]json.RawMessage      `json:"grouping,omitempty"`
-		GroupAppearance       map[string]json.RawMessage      `json:"groupAppearance,omitempty"`
-		InteractionAppearance map[string]json.RawMessage      `json:"interactionAppearance,omitempty"`
-		Tooltips              map[string]json.RawMessage      `json:"tooltips,omitempty"`
-		Recipes               []timelinePresetRecipe          `json:"recipes,omitempty"`
-		Profiles              map[string]timelinePresetRecipe `json:"profiles,omitempty"`
-	}
+	var definitions []timelinePresetDefinition
 	decoder := json.NewDecoder(io.LimitReader(reader, maxTimelinePresetsSize+1))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&definitions); err != nil {

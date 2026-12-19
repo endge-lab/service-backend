@@ -91,6 +91,9 @@ func newServer(cfg Config, useCases UseCases, contracts Contracts, logger *zap.L
 	server := mcp.NewServer(&mcp.Implementation{Name: ServerName, Title: "Endge Service Backend", Version: cfg.Version}, &mcp.ServerOptions{Instructions: instructions(docs)})
 	t := &tools{cfg: cfg, useCases: useCases, contracts: contracts, logger: logger, docs: docs, allowed: allowed}
 	t.registerReadTools(server)
+	if t.useCases.Modules != nil {
+		t.registerModuleTools(server)
+	}
 	if allowed.write {
 		t.registerWriteTools(server)
 	}

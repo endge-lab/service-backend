@@ -47,6 +47,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/api/http/v1/user_state"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/vocab"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/workspace"
+	"github.com/endge-lab/service-backend/internal/api/http/v1/workspace_module"
 	"github.com/endge-lab/service-backend/internal/auth"
 	"github.com/endge-lab/service-backend/internal/config"
 	"go.uber.org/fx"
@@ -120,6 +121,8 @@ func HandlerModules() fx.Option {
 			integration.NewHandler,
 			modules.BindUseCase,
 			modules.NewHandler,
+			workspace_module.BindUseCase,
+			workspace_module.NewHandler,
 			facet.NewHandler,
 			folder.NewHandler,
 			domain_type.NewHandler,

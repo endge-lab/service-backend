@@ -20,6 +20,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/usecase/folders"
 	"github.com/endge-lab/service-backend/internal/usecase/i18n_bundles"
 	"github.com/endge-lab/service-backend/internal/usecase/mocks"
+	"github.com/endge-lab/service-backend/internal/usecase/modules"
 	"github.com/endge-lab/service-backend/internal/usecase/navigations"
 	"github.com/endge-lab/service-backend/internal/usecase/portable"
 	"github.com/endge-lab/service-backend/internal/usecase/ports"
@@ -111,6 +112,15 @@ type FacetUseCase interface {
 	RestoreDocumentRevision(context.Context, string, string, string, int) (*entities.Document, error)
 }
 
+// ModuleUseCase читает общий каталог модулей, подключения и использование
+// (те же use case и проверки прав, что REST /api/v1/modules и /api/v1/workspace-modules).
+type ModuleUseCase interface {
+	Catalog(context.Context, bool) ([]entities.ModuleCatalogItem, error)
+	CatalogItem(context.Context, string) (entities.ModuleCatalogItem, error)
+	Usage(context.Context, string, modules.UsageQuery) (modules.UsagePage, error)
+	Links(context.Context) ([]entities.ModuleLink, error)
+}
+
 // UseCases — входные порты MCP-инструментов. Documents индексирован именем коллекции.
 type UseCases struct {
 	Session    SessionUseCase
@@ -120,6 +130,7 @@ type UseCases struct {
 	Commits    CommitUseCase
 	Facets     FacetUseCase
 	Moves      MoveUseCase
+	Modules    ModuleUseCase
 	Documents  map[string]DocumentUseCase
 }
 
@@ -155,6 +166,7 @@ type ConcreteUseCases struct {
 	Navigations    *navigations.UseCase
 	Styles         *styles.UseCase
 	Configurations *configurations.UseCase
+	ModuleContent  *modules.Content
 }
 
 // BindUseCases предоставляет concrete use case как порты MCP.
@@ -167,6 +179,7 @@ func BindUseCases(in ConcreteUseCases) UseCases {
 		Commits:    in.Commits,
 		Facets:     in.Facets,
 		Moves:      in.Lifecycle,
+		Modules:    in.ModuleContent,
 		Documents: map[string]DocumentUseCase{
 			entities.CollectionFolders:        in.Folders,
 			entities.CollectionTypes:          in.Types,

@@ -22,6 +22,7 @@ type endgeRepositoryPorts struct {
 	Workspaces         ports.WorkspaceRepository
 	Integrations       ports.IntegrationRepository
 	Modules            ports.ModuleRepository
+	ModuleContent      ports.ModuleContentRepository
 	BackendConnections ports.BackendConnectionRepository
 	AICatalog          ports.AICatalogRepository
 	BuildProfiles      ports.BuildProfileRepository
@@ -46,6 +47,7 @@ func exposeEndgeRepository(store *postgres.EndgeRepository) endgeRepositoryPorts
 		Workspaces:         store,
 		Integrations:       store,
 		Modules:            store,
+		ModuleContent:      store,
 		BackendConnections: store,
 		AICatalog:          store,
 		BuildProfiles:      store,

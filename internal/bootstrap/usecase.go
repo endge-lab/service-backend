@@ -74,6 +74,7 @@ func UseCaseModules() fx.Option {
 		backend_connections.NewUseCase,
 		integrations.NewUseCase,
 		modules.NewUseCase,
+		newModuleContent,
 		session.NewUseCase,
 		facets.NewUseCase,
 		folders.NewUseCase,
@@ -130,4 +131,13 @@ func newMockDataUseCase(lc fx.Lifecycle, g ports.MockGeneratorGateway, cfg *conf
 // newAccessTokensUseCase передаёт use case только предел срока, а не всю конфигурацию.
 func newAccessTokensUseCase(tokens ports.AccessTokenRepository, workspaces ports.WorkspaceRepository, cfg *config.Config) *access_tokens.UseCase {
 	return access_tokens.NewUseCase(tokens, workspaces, cfg.AccessTokens.EffectiveMaxTTL())
+}
+
+// newModuleContent wires shared module content and attaches it to the live domain
+// coordinator so /domain and workspace commit restore include module links.
+func newModuleContent(catalog ports.ModuleRepository, content ports.ModuleContentRepository, documentsRepository ports.DocumentRepository, recorder *history.Recorder, tx ports.TxManager, coordinator *workspace_state.Coordinator, cfg *config.Config) *modules.Content {
+	value := modules.NewContent(catalog, content, documentsRepository, recorder, tx)
+	value.SetAssetBase(cfg.HTTPBasePath)
+	coordinator.AttachModules(value)
+	return value
 }

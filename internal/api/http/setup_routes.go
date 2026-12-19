@@ -48,6 +48,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/api/http/v1/user_state"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/vocab"
 	"github.com/endge-lab/service-backend/internal/api/http/v1/workspace"
+	"github.com/endge-lab/service-backend/internal/api/http/v1/workspace_module"
 	"github.com/endge-lab/service-backend/internal/config"
 	"github.com/endge-lab/service-backend/internal/usecase/service_info"
 	"github.com/gofiber/fiber/v2"
@@ -74,6 +75,7 @@ type Handlers struct {
 	Session           *httpsession.Handler
 	Integration       *integration.Handler
 	Modules           *modules.Handler
+	WorkspaceModule   *workspace_module.Handler
 	Facet             *facet.Handler
 	Folder            *folder.Handler
 	Type              *domain_type.Handler
@@ -155,6 +157,7 @@ func SetupRoutes(app *fiber.App, cfg *config.Config, connectedServices *service_
 	revision.RegisterRoutes(scoped, handlers.Revision)
 	commit.RegisterRoutes(scoped, handlers.Commit)
 	domain.RegisterRoutes(scoped, handlers.Domain)
+	workspace_module.RegisterRoutes(scoped, handlers.WorkspaceModule)
 	document_move.RegisterRoutes(scoped, handlers.DocumentMove)
 	backup.RegisterRoutes(scoped, handlers.Backup)
 	release.RegisterRoutes(scoped, handlers.Release)

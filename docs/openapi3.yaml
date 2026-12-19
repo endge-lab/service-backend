@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.31.2
+  version: 0.32.0
 paths:
   /api/session/me:
     get:
@@ -11747,11 +11747,11 @@ paths:
             type: boolean
       responses:
         "200":
-          description: Глобальный каталог
+          description: Глобальный каталог с публичными экспортами без Source
           content:
             "*/*":
               schema:
-                $ref: "#/components/schemas/modules.ListResponse"
+                $ref: "#/components/schemas/modules.CatalogResponse"
         "400":
           description: Некорректный фильтр
           content:
@@ -11776,7 +11776,7 @@ paths:
       description: Операция администратора платформы. Каталог общий для всех рабочих пространств. Идентификатор и версия берутся из manifest.json. Архивный модуль с этим identity восстанавливается с переданными названием и описанием. Восстановление сохраняет опубликованные версии и выполняется в одной транзакции с загрузкой ZIP.
       tags:
         - Модули
-      summary: Создать или восстановить модуль и опубликовать версию
+      summary: Создать модуль (JSON) или legacy-модуль с ZIP-версией (multipart)
       operationId: createModule
       requestBody:
         content:
@@ -11849,11 +11849,11 @@ paths:
             type: string
       responses:
         "200":
-          description: Карточка
+          description: Карточка, legacy-версии, текущий коммит и экспорты
           content:
             "*/*":
               schema:
-                $ref: "#/components/schemas/entities.ModuleDetail"
+                $ref: "#/components/schemas/modules.DetailResponse"
         "401":
           description: Требуется аутентификация
           content:
@@ -12001,6 +12001,718 @@ paths:
             "*/*":
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/artifacts":
+    post:
+      security:
+        - BearerAuth: []
+      description: ZIP формата 3 (manifest.json без версии с exports, module.js, необязательный module.css). Одинаковые байты хранятся один раз. Только администратор платформы в пользовательской сессии; персональные токены отклоняются.
+      tags:
+        - Модули
+      summary: Загрузить кодовый артефакт
+      operationId: uploadModuleArtifact
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                archive:
+                  description: ZIP артефакта (не более 15 МиБ)
+                  type: string
+                  format: binary
+              required:
+                - archive
+        required: true
+      responses:
+        "200":
+          description: Существующий артефакт с теми же байтами
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.ArtifactResponse"
+        "201":
+          description: Новый артефакт
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.ArtifactResponse"
+        "400":
+          description: Некорректный ZIP или manifest
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Требуется администратор платформы
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/artifacts/{artifact}/assets/{file}":
+    get:
+      security:
+        - BearerAuth: []
+      description: Отдаёт module.js или module.css любого артефакта модуля администратору платформы, в том числе ещё не опубликованного.
+      tags:
+        - Модули
+      summary: Файл кодового артефакта (администратор)
+      operationId: getModuleArtifactAsset
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ID артефакта
+          name: artifact
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Файл
+          name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - module.js
+              - module.css
+      responses:
+        "200":
+          description: JavaScript или CSS
+          content:
+            text/javascript:
+              schema:
+                type: string
+                format: binary
+            text/css:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Файл не найден
+          content:
+            text/javascript:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+            text/css:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/commits":
+    get:
+      security:
+        - BearerAuth: []
+      description: Коммиты модуля от новых к старым с автором, временем, операцией (publish, restore, transfer) и отметкой текущего опубликованного состояния.
+      tags:
+        - Модули
+      summary: История публикаций модуля
+      operationId: listModuleCommits
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Размер страницы
+          name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - description: Смещение
+          name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.CommitListResponse"
+        "403":
+          description: Требуется администратор платформы
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+    post:
+      security:
+        - BearerAuth: []
+      description: Создаёт новый текущий коммит из черновика. Все подписанные рабочие пространства увидят его при следующем GET /api/v1/domain. Повтор без изменений возвращает текущий коммит с created=false. delivered перечисляет внутренние документы (collection:identity), нужные экспортам; без поля доставляются все документы.
+      tags:
+        - Модули
+      summary: Опубликовать черновик модуля
+      operationId: publishModuleCommit
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ETag черновика draft:<sequence>
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/modules.PublishRequest"
+            example:
+              delivered:
+                - queries:airports-source
+              message: Добавлен тип Airport
+        description: Сообщение и состав доставки
+        required: true
+      responses:
+        "200":
+          description: Изменений нет, текущий коммит
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.PublishResponse"
+        "201":
+          description: Новый коммит
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.PublishResponse"
+        "409":
+          description: Черновик изменился
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/commits/{commit}/diff":
+    get:
+      security:
+        - BearerAuth: []
+      description: Список изменённых документов, ресурсов и папок с состоянием до и после относительно родителя или коммита against.
+      tags:
+        - Модули
+      summary: Изменения коммита модуля
+      operationId: diffModuleCommit
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ID коммита
+          name: commit
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ID коммита для сравнения (по умолчанию родитель)
+          name: against
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleCommitDiff"
+        "404":
+          description: Коммит не найден
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/commits/{commit}/restore":
+    post:
+      security:
+        - BearerAuth: []
+      description: Публикует содержимое выбранного коммита новым текущим коммитом и приводит черновик к нему. Рабочие пространства и их коммиты не меняются.
+      tags:
+        - Модули
+      summary: Восстановить содержимое коммита модуля
+      operationId: restoreModuleCommit
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ID коммита
+          name: commit
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ETag черновика draft:<sequence>
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleCommit"
+        "409":
+          description: Черновик изменился
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/documents/{collection}":
+    post:
+      security:
+        - BearerAuth: []
+      description: Тело совпадает с DTO документа рабочего пространства этой коллекции (identity, displayName, source, sourceVersion, folderIdentity...). Дополнительное поле exported делает документ публичным входом module:identity. Поддерживаются types, queries, stores, updates, compositions, components, computations, converters, filters, styles, i18n-bundles, mocks, data-views.
+      tags:
+        - Модули
+      summary: Создать документ модуля
+      operationId: createModuleDocument
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - example: types
+          description: Коллекция документа
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+        description: DTO документа и exported
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleDocument"
+        "400":
+          description: Нарушен контракт документа или коллекция не поддерживается модулем
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Требуется администратор платформы
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Имя занято внутри модуля и коллекции
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/documents/{collection}/{document}":
+    patch:
+      security:
+        - BearerAuth: []
+      description: Частичное изменение с проверкой ревизии документа. deleted=true/false удаляет или восстанавливает, exported меняет публичность. Черновик не влияет на подписчиков до публикации коммита.
+      tags:
+        - Модули
+      summary: Изменить, удалить или восстановить документ модуля
+      operationId: patchModuleDocument
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Коллекция
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Identity документа
+          name: document
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Ревизия документа
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+        description: Изменяемые поля
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleDocument"
+        "400":
+          description: Нарушен контракт документа
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Конфликт ревизии или имени
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/documents/{collection}/{document}/history":
+    get:
+      security:
+        - BearerAuth: []
+      description: Ревизии черновика документа, включая историю, перенесённую из рабочего пространства при «Вынести в модуль».
+      tags:
+        - Модули
+      summary: История документа модуля
+      operationId: listModuleDocumentHistory
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Коллекция
+          name: collection
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Identity документа
+          name: document
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.HistoryResponse"
+        "403":
+          description: Требуется администратор платформы
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "404":
+          description: Документ не найден
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/draft":
+    get:
+      security:
+        - BearerAuth: []
+      description: "Редактируемое состояние модуля: папки, документы с Source, ресурсы, артефакты, текущий опубликованный коммит и признак неопубликованных изменений. Только администратор платформы в пользовательской сессии."
+      tags:
+        - Модули
+      summary: Черновик общего модуля
+      operationId: getModuleDraft
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Черновик
+          headers:
+            ETag:
+              description: Ревизия черновика draft:<sequence>
+              schema:
+                type: string
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleDraftState"
+        "401":
+          description: Требуется аутентификация
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Требуется администратор платформы
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "404":
+          description: Модуль не найден
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/folders":
+    post:
+      security:
+        - BearerAuth: []
+      description: Папки модуля образуют произвольное дерево под строкой модуля и могут содержать документы разных видов. Переименование и перенос папки не меняют ссылки module:entity.
+      tags:
+        - Модули
+      summary: Создать папку модуля
+      operationId: createModuleFolder
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        $ref: "#/components/requestBodies/modules.FolderRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleFolder"
+        "400":
+          description: Некорректная папка или родитель другого владельца
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Требуется администратор платформы
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Имя занято или модуль в архиве
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/folders/{folder}":
+    patch:
+      security:
+        - BearerAuth: []
+      description: deleted=true удаляет папку, перенося её содержимое к родителю.
+      tags:
+        - Модули
+      summary: Изменить, перенести или удалить папку модуля
+      operationId: patchModuleFolder
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Текущий identity папки
+          name: folder
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Ревизия папки
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        $ref: "#/components/requestBodies/modules.FolderRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleFolder"
+        "400":
+          description: Цикл или некорректный родитель
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Конфликт ревизии
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/resources/{export}":
+    put:
+      security:
+        - BearerAuth: []
+      description: Без If-Match создаёт ресурс, с If-Match изменяет его. renderer поставляется кодовым артефактом (artifactId + entrypoint) с контрактом sfc-renderer:<Tag>. timeline-preset задаётся декларативным definition или кодовым entrypoint с контрактом timeline-preset.
+      tags:
+        - Модули
+      summary: Создать или изменить экспортируемый ресурс
+      operationId: saveModuleResource
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор экспорта
+          name: export
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Ревизия ресурса для изменения
+          name: If-Match
+          in: header
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/modules.ResourceRequest"
+            example:
+              contract: sfc-renderer:Table
+              kind: renderer
+              label: string
+        description: Ресурс
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleResource"
+        "201":
+          description: Created
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleResource"
+        "400":
+          description: Неверный вид, контракт или артефакт
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Конфликт ревизии или ресурс существует
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+    delete:
+      security:
+        - BearerAuth: []
+      description: Удаляет ресурс из черновика. Подписчики продолжают видеть его до публикации нового коммита.
+      tags:
+        - Модули
+      summary: Удалить экспортируемый ресурс из черновика
+      operationId: deleteModuleResource
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор экспорта
+          name: export
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Ревизия ресурса
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/entities.ModuleResource"
+        "409":
+          description: Конфликт ревизии
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
   "/api/v1/modules/{identity}/restore":
     post:
       security:
@@ -12062,6 +12774,57 @@ paths:
                 $ref: "#/components/schemas/shared.ErrorResponse"
         "428":
           description: Требуется заголовок If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/modules/{identity}/usage":
+    get:
+      security:
+        - BearerAuth: []
+      description: Подключения и сохранённые ссылки module:entity в доступных запросившему рабочих пространствах. Недоступные рабочие пространства не учитываются и не раскрываются. Подключение без ссылок не является использованием (references пуст).
+      tags:
+        - Модули
+      summary: Где используется модуль
+      operationId: getModuleUsage
+      parameters:
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Фильтр по рабочему пространству
+          name: workspace
+          in: query
+          schema:
+            type: string
+        - description: Фильтр по ресурсу или документу module:entity
+          name: target
+          in: query
+          schema:
+            type: string
+        - description: Размер страницы
+          name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - description: Смещение
+          name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/modules.UsageResponse"
+        "404":
+          description: Модуль не найден
           content:
             "*/*":
               schema:
@@ -18393,6 +19156,379 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/shared.ErrorResponse"
+  /api/v1/workspace-modules:
+    get:
+      security:
+        - BearerAuth: []
+      description: Связи текущего рабочего пространства с общими модулями по identity. Подключение открывает экспорты редактору и компилятору и само по себе ничего не запускает.
+      tags:
+        - Модули рабочего пространства
+      summary: Подключённые модули рабочего пространства
+      operationId: listWorkspaceModules
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/workspace_module.LinksResponse"
+        "401":
+          description: Требуется аутентификация
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Нет доступа к рабочему пространству
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/workspace-modules/{identity}":
+    put:
+      security:
+        - BearerAuth: []
+      description: Идемпотентно. Требует Workspace Admin в пользовательской сессии и If-Match с ревизией рабочего пространства (workspace.state.revision из /domain). Архивный модуль подключить нельзя.
+      tags:
+        - Модули рабочего пространства
+      summary: Подключить модуль к рабочему пространству
+      operationId: connectWorkspaceModule
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Ревизия рабочего пространства
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/workspace_module.LinkResponse"
+        "403":
+          description: Требуется Workspace Admin
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "404":
+          description: Модуль не найден
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Ревизия изменилась или модуль в архиве
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+    delete:
+      security:
+        - BearerAuth: []
+      description: "Идемпотентно и только для текущего рабочего пространства. Backend проверяет права и ревизию, но не ищет ссылки: Configurator блокирует отключение используемого модуля, компилятор диагностирует оставшиеся ссылки."
+      tags:
+        - Модули рабочего пространства
+      summary: Отключить модуль от рабочего пространства
+      operationId: disconnectWorkspaceModule
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Ревизия рабочего пространства
+          name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/workspace_module.LinkResponse"
+        "403":
+          description: Требуется Workspace Admin
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Ревизия изменилась
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "428":
+          description: Требуется If-Match
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/workspace-modules/{identity}/artifacts/{artifact}/assets/{file}":
+    get:
+      security:
+        - BearerAuth: []
+      description: Отдаёт module.js или module.css артефакта из опубликованного коммита модуля, подключённого к текущему рабочему пространству.
+      tags:
+        - Модули рабочего пространства
+      summary: Файл опубликованного артефакта для подписчика
+      operationId: getWorkspaceModuleAsset
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: ID артефакта
+          name: artifact
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Файл
+          name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - module.js
+              - module.css
+      responses:
+        "200":
+          description: JavaScript или CSS
+          content:
+            text/javascript:
+              schema:
+                type: string
+                format: binary
+            text/css:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Нет такого опубликованного артефакта у подключённого модуля
+          content:
+            text/javascript:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+            text/css:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/workspace-modules/{identity}/transfers":
+    post:
+      security:
+        - BearerAuth: []
+      description: Атомарно меняет владельца документов на модуль с сохранением id и истории, применяет переписанные ссылки зависимых документов, подключает модуль и публикует коммит модуля. Повтор с тем же requestId возвращает сохранённый результат.
+      tags:
+        - Модули рабочего пространства
+      summary: Вынести документы в модуль
+      operationId: transferToModule
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/workspace_module.TransferRequest"
+            example:
+              documents:
+                - exported: true
+                  identity: Airport
+                  revision: 3
+                  type: types
+              expectedDraftSequence: 12
+              requestId: 550e8400-e29b-41d4-a716-446655440000
+              rewrites:
+                - identity: airport-board
+                  revision: 7
+                  type: compositions
+              targetFolder: airports
+        description: Подтверждённый план
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/workspace_module.TransferResponse"
+        "400":
+          description: Некорректный план
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Нужны администратор платформы и право записи
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Конфликт имени или ревизии; изменений нет
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/workspace-modules/{identity}/transfers/plan":
+    post:
+      security:
+        - BearerAuth: []
+      description: Выполняет все проверки «Вынести в модуль» (права обоих владельцев, ревизии, конфликт имён, вид документа, контракт) и откатывает транзакцию.
+      tags:
+        - Модули рабочего пространства
+      summary: Проверить план переноса в модуль
+      operationId: planModuleTransfer
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/workspace_module.TransferRequest"
+            example:
+              documents:
+                - exported: true
+                  identity: Airport
+                  revision: 3
+                  type: types
+              expectedDraftSequence: 12
+              requestId: 550e8400-e29b-41d4-a716-446655440000
+              rewrites:
+                - identity: airport-board
+                  revision: 7
+                  type: compositions
+              targetFolder: airports
+        description: План переноса
+        required: true
+      responses:
+        "200":
+          description: dryRun=true
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/workspace_module.TransferResponse"
+        "400":
+          description: Документ остаётся в рабочем пространстве
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "403":
+          description: Нужны администратор платформы и право записи
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+        "409":
+          description: Конфликт имени или ревизии
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
+  "/api/v1/workspace-modules/{identity}/usage":
+    get:
+      security:
+        - BearerAuth: []
+      description: Сохранённые ссылки module:entity в документах и настройках UI текущего рабочего пространства, включая ветки contextSwitch (conditional=true). Используется предупреждением перед отключением.
+      tags:
+        - Модули рабочего пространства
+      summary: Ссылки на модуль в текущем рабочем пространстве
+      operationId: getWorkspaceModuleUsage
+      parameters:
+        - description: Identity рабочего пространства
+          name: X-Endge-Workspace
+          in: header
+          required: true
+          schema:
+            type: string
+        - description: Идентификатор модуля
+          name: identity
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/workspace_module.UsageResponse"
+        "404":
+          description: Модуль не найден
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
   /api/v1/workspaces:
     get:
       security:
@@ -19374,6 +20510,13 @@ components:
           schema:
             $ref: "#/components/schemas/user_state.Batch"
       description: Settings request
+      required: true
+    modules.FolderRequest:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/modules.FolderRequest"
+      description: Папка
       required: true
   securitySchemes:
     BearerAuth:
@@ -20704,6 +21847,14 @@ components:
         kind:
           description: Вид переносимого снимка (экспорт workspace).
           type: string
+        modules:
+          description: >-
+            Modules is set only by the live /domain response: published state of the
+
+            subscribed shared modules. Portable exports never contain it.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModulePublishedView"
         schemaVersion:
           description: Версия схемы переносимого снимка workspace (WORKSPACE_SCHEMA_VERSION backend).
           type: integer
@@ -22525,6 +23676,14 @@ components:
         kind:
           description: Вид переносимого снимка (экспорт workspace).
           type: string
+        modules:
+          description: >-
+            Modules is set only by the live /domain response: published state of the
+
+            subscribed shared modules. Portable exports never contain it.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModulePublishedView"
         schemaVersion:
           description: Версия схемы переносимого снимка workspace (WORKSPACE_SCHEMA_VERSION backend).
           type: integer
@@ -23325,6 +24484,196 @@ components:
         updatedBy:
           description: Кто последним изменил объект. Заполняет сервер.
           type: string
+    entities.ModuleArtifact:
+      type: object
+      properties:
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        hasCss:
+          description: Артефакт содержит module.css.
+          type: boolean
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        manifest:
+          description: Manifest артефакта с объявленными экспортами.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleArtifactManifest"
+        sha256:
+          description: Контрольная сумма SHA-256 ZIP артефакта в hex.
+          type: string
+        size:
+          description: Размер ZIP артефакта в байтах.
+          type: integer
+    entities.ModuleArtifactExport:
+      type: object
+      properties:
+        contract:
+          description: 'Совместимый контракт ресурса: sfc-renderer:<Tag> для рендерера или timeline-preset для пресета TimelineChart.'
+          type: string
+        entrypoint:
+          description: Имя реализации внутри module.js, под которым хост регистрирует ресурс.
+          type: string
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        kind:
+          description: Вид объекта.
+          type: string
+        label:
+          description: Отображаемое имя.
+          type: string
+    entities.ModuleArtifactManifest:
+      type: object
+      properties:
+        exports:
+          description: 'Публичные входы модуля: экспортированные документы и ресурсы без Source.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleArtifactExport"
+        formatVersion:
+          description: Версия формата manifest артефакта.
+          type: integer
+        hostApi:
+          description: Версия Host API Endge, с которой совместим код артефакта. Не является версией модуля.
+          type: integer
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+    entities.ModuleCatalogItem:
+      type: object
+      properties:
+        archived:
+          description: Признак архивного (скрытого из активного списка) объекта.
+          type: boolean
+        connected:
+          description: Модуль подключён к рабочему пространству.
+          type: boolean
+        deletedAt:
+          description: Время удаления (RFC 3339). Есть только у удалённых объектов (includeDeleted=true); восстановление — POST …/restore с If-Match.
+          type: string
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        exports:
+          description: 'Публичные входы модуля: экспортированные документы и ресурсы без Source.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleExportSummary"
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        name:
+          description: Имя объекта для людей.
+          type: string
+        publishedCommit:
+          description: Текущий опубликованный коммит модуля; подписчики всегда следуют за ним.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommitRef"
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+        updatedBy:
+          description: Кто последним изменил объект. Заполняет сервер.
+          type: string
+    entities.ModuleCommit:
+      type: object
+      properties:
+        changes:
+          description: 'Изменения документов, вошедшие в коммит или восстановление: документ, операция, ревизии до и после.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleCommitChange"
+        contentHash:
+          description: SHA-256 опубликованного содержимого модуля без служебных полей; совпадение означает повтор без изменений.
+          type: string
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        current:
+          description: Коммит является текущим опубликованным состоянием модуля.
+          type: boolean
+        draftSequence:
+          description: Ревизия черновика модуля; ETag черновика имеет вид draft:<sequence>.
+          type: integer
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        message:
+          description: Сообщение для человека.
+          type: string
+        operation:
+          description: 'Операция над документом: create, update, delete или restore.'
+          type: string
+        parentCommitId:
+          description: UUID предыдущего коммита workspace.
+          type: string
+        restoredFromId:
+          description: Коммит, содержимое которого восстановлено этим коммитом.
+          type: string
+        sequence:
+          description: Порядковый номер.
+          type: integer
+    entities.ModuleCommitChange:
+      type: object
+      properties:
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        kind:
+          description: document | resource | folder
+          type: string
+        operation:
+          description: create | update | delete
+          type: string
+        type:
+          description: Тип.
+          type: string
+    entities.ModuleCommitDiff:
+      type: object
+      properties:
+        base:
+          description: Коммит, с которым выполнено сравнение; отсутствует для первого коммита.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommit"
+        changes:
+          description: 'Изменения документов, вошедшие в коммит или восстановление: документ, операция, ревизии до и после.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleCommitChange"
+        commit:
+          description: 'Флаг персонального токена: разрешены коммиты и релизы. Требует scope=write и роли Admin у владельца.'
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommit"
+        entries:
+          description: Изменённые записи с состоянием до и после.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleDiffEntry"
+    entities.ModuleCommitRef:
+      type: object
+      properties:
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        sequence:
+          description: Порядковый номер.
+          type: integer
     entities.ModuleContributions:
       type: object
       properties:
@@ -23367,6 +24716,219 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/entities.ModuleVersion"
+    entities.ModuleDiffEntry:
+      type: object
+      properties:
+        after:
+          description: Состояние после изменения в сравнении коммитов модуля (payload документа или ресурс).
+          type: object
+        before:
+          description: Состояние до изменения в сравнении коммитов модуля.
+          type: object
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        kind:
+          description: Вид объекта.
+          type: string
+        operation:
+          description: 'Операция над документом: create, update, delete или restore.'
+          type: string
+        type:
+          description: Тип.
+          type: string
+    entities.ModuleDocument:
+      type: object
+      properties:
+        active:
+          description: 'Признак активности: неактивный объект сохраняется, но не используется приложением. Это не удаление — удаление выполняется DELETE (soft delete с deletedAt).'
+          type: boolean
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        data:
+          description: Payload документа в формате его коллекции.
+          type: object
+        deletedAt:
+          description: Время удаления (RFC 3339). Есть только у удалённых объектов (includeDeleted=true); восстановление — POST …/restore с If-Match.
+          type: string
+        delivered:
+          description: >-
+            Delivered is set on published snapshots: the document is part of the runtime
+
+            closure delivered to subscribers. Drafts never expose it to consumers.
+          type: boolean
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        displayName:
+          description: Отображаемое имя для людей; не идентификатор.
+          type: string
+        exported:
+          description: Документ является публичным входом module:identity. Неэкспортированные документы доступны только как внутренние зависимости.
+          type: boolean
+        folderIdentity:
+          description: identity папки коллекции, в которой лежит документ; пусто — корень коллекции.
+          type: string
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        managedBy:
+          description: 'Кто управляет документом: user — пользователь, system — сервер (корневые и системные папки, их нельзя менять), integration — интеграция из managedById. Агенту создавать документы с managedBy=user.'
+          type: string
+        managedById:
+          description: Идентификатор управляющей системы или интеграции при managedBy=system/integration (например, endge-core).
+          type: string
+        meta:
+          description: Произвольные метаданные документа (JSON-объект); сервер их не интерпретирует.
+          type: object
+        moduleIdentity:
+          description: Стабильный identity модуля.
+          type: string
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+        type:
+          description: Тип.
+          type: string
+        updatedAt:
+          description: Время последнего изменения (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        updatedBy:
+          description: Кто последним изменил объект. Заполняет сервер.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        workspaceFolderIdentity:
+          description: identity папки в проекции workspace (свободные папки); независима от folderIdentity коллекции.
+          type: string
+    entities.ModuleDocumentRevision:
+      type: object
+      properties:
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        operation:
+          description: 'Операция над документом: create, update, delete или restore.'
+          type: string
+        originWorkspace:
+          description: Рабочее пространство, из которого документ перенесён вместе с историей.
+          type: string
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+    entities.ModuleDraftState:
+      type: object
+      properties:
+        archived:
+          description: Признак архивного (скрытого из активного списка) объекта.
+          type: boolean
+        artifacts:
+          description: Загруженные кодовые артефакты модуля; одинаковые байты хранятся один раз.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleArtifact"
+        documents:
+          description: Документы по коллекциям.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleDocument"
+        draftSequence:
+          description: Ревизия черновика модуля; ETag черновика имеет вид draft:<sequence>.
+          type: integer
+        folders:
+          description: Дерево папок модуля; строка модуля служит корнем.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleFolder"
+        hasUnpublishedChanges:
+          description: Черновик отличается от текущего опубликованного коммита.
+          type: boolean
+        module:
+          description: Карточка модуля каталога.
+          allOf:
+            - $ref: "#/components/schemas/entities.Module"
+        publishedCommit:
+          description: Текущий опубликованный коммит модуля; подписчики всегда следуют за ним.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommit"
+        resources:
+          description: 'Экспортируемые ресурсы модуля: рендереры и пресеты.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleResource"
+    entities.ModuleExportSummary:
+      type: object
+      properties:
+        contract:
+          description: 'Совместимый контракт ресурса: sfc-renderer:<Tag> для рендерера или timeline-preset для пресета TimelineChart.'
+          type: string
+        kind:
+          description: document collection or resource kind
+          type: string
+        label:
+          description: Отображаемое имя.
+          type: string
+        reference:
+          description: module-identity:entity-identity
+          type: string
+    entities.ModuleFolder:
+      type: object
+      properties:
+        deletedAt:
+          description: Время удаления (RFC 3339). Есть только у удалённых объектов (includeDeleted=true); восстановление — POST …/restore с If-Match.
+          type: string
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        displayName:
+          description: Отображаемое имя для людей; не идентификатор.
+          type: string
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        meta:
+          description: Произвольные метаданные документа (JSON-объект); сервер их не интерпретирует.
+          type: object
+        parentIdentity:
+          description: identity родительской папки; пусто — папка верхнего уровня.
+          type: string
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+        updatedAt:
+          description: Время последнего изменения (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        updatedBy:
+          description: Кто последним изменил объект. Заполняет сервер.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+    entities.ModuleLink:
+      type: object
+      properties:
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        moduleIdentity:
+          description: Стабильный identity модуля.
+          type: string
     entities.ModuleManifest:
       type: object
       properties:
@@ -23389,6 +24951,111 @@ components:
         version:
           description: Версия.
           type: string
+    entities.ModulePublishedArtifact:
+      type: object
+      properties:
+        css:
+          description: Адрес module.css опубликованного артефакта.
+          type: string
+        hasCss:
+          description: Артефакт содержит module.css.
+          type: boolean
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        js:
+          description: Адрес module.js опубликованного артефакта.
+          type: string
+        sha256:
+          description: Контрольная сумма SHA-256 ZIP артефакта в hex.
+          type: string
+    entities.ModulePublishedResource:
+      type: object
+      properties:
+        artifact:
+          description: Переносимый артефакт workspace (JSON экспорта или зашифрованный конверт) для построения плана импорта.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModulePublishedArtifact"
+        artifactId:
+          description: ID неизменяемого кодового артефакта модуля, который реализует ресурс.
+          type: string
+        contract:
+          description: 'Совместимый контракт ресурса: sfc-renderer:<Tag> для рендерера или timeline-preset для пресета TimelineChart.'
+          type: string
+        definition:
+          description: Декларативное определение пресета TimelineChart (формат 2) без кода.
+          type: object
+        deletedAt:
+          description: Время удаления (RFC 3339). Есть только у удалённых объектов (includeDeleted=true); восстановление — POST …/restore с If-Match.
+          type: string
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        entrypoint:
+          description: Имя реализации внутри module.js, под которым хост регистрирует ресурс.
+          type: string
+        folderIdentity:
+          description: identity папки коллекции, в которой лежит документ; пусто — корень коллекции.
+          type: string
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        kind:
+          description: Вид объекта.
+          type: string
+        label:
+          description: Отображаемое имя.
+          type: string
+        reference:
+          description: Стабильная ссылка module-identity:entity-identity.
+          type: string
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+        updatedAt:
+          description: Время последнего изменения (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        updatedBy:
+          description: Кто последним изменил объект. Заполняет сервер.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+    entities.ModulePublishedView:
+      type: object
+      properties:
+        archived:
+          description: Признак архивного (скрытого из активного списка) объекта.
+          type: boolean
+        commit:
+          description: 'Флаг персонального токена: разрешены коммиты и релизы. Требует scope=write и роли Admin у владельца.'
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommitRef"
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        documents:
+          description: Документы по коллекциям.
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties: {}
+        folders:
+          description: Дерево папок модуля; строка модуля служит корнем.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleFolder"
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        name:
+          description: Имя объекта для людей.
+          type: string
+        resources:
+          description: 'Экспортируемые ресурсы модуля: рендереры и пресеты.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModulePublishedResource"
     entities.ModuleRendererDescriptor:
       type: object
       properties:
@@ -23401,6 +25068,49 @@ components:
         primitive:
           description: Регистрочувствительный тег SFC-примитива, например Table.
           type: string
+    entities.ModuleResource:
+      type: object
+      properties:
+        artifactId:
+          description: ID неизменяемого кодового артефакта модуля, который реализует ресурс.
+          type: string
+        contract:
+          description: 'Совместимый контракт ресурса: sfc-renderer:<Tag> для рендерера или timeline-preset для пресета TimelineChart.'
+          type: string
+        definition:
+          description: Декларативное определение пресета TimelineChart (формат 2) без кода.
+          type: object
+        deletedAt:
+          description: Время удаления (RFC 3339). Есть только у удалённых объектов (includeDeleted=true); восстановление — POST …/restore с If-Match.
+          type: string
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        entrypoint:
+          description: Имя реализации внутри module.js, под которым хост регистрирует ресурс.
+          type: string
+        folderIdentity:
+          description: identity папки коллекции, в которой лежит документ; пусто — корень коллекции.
+          type: string
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        kind:
+          description: Вид объекта.
+          type: string
+        label:
+          description: Отображаемое имя.
+          type: string
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+        updatedAt:
+          description: Время последнего изменения (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        updatedBy:
+          description: Кто последним изменил объект. Заполняет сервер.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
     entities.ModuleTimelinePresetDescriptor:
       type: object
       properties:
@@ -23414,6 +25124,50 @@ components:
             type: string
         name:
           description: Имя, которое указывается в атрибуте preset тега TimelineChart.
+          type: string
+    entities.ModuleUsageReference:
+      type: object
+      properties:
+        call:
+          description: Вызов Source, в котором найдена ссылка, например type, query, composition или resource.
+          type: string
+        conditional:
+          description: Ссылка находится в ветке contextSwitch и действует только для части фасетов.
+          type: boolean
+        displayName:
+          description: Отображаемое имя для людей; не идентификатор.
+          type: string
+        documentType:
+          description: Коллекция документа (например, types, queries).
+          type: string
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        path:
+          description: Путь к полю в генерируемых данных.
+          type: string
+        source:
+          description: document | configuration
+          type: string
+        target:
+          description: Цель.
+          type: string
+    entities.ModuleUsageWorkspace:
+      type: object
+      properties:
+        connected:
+          description: Модуль подключён к рабочему пространству.
+          type: boolean
+        displayName:
+          description: Отображаемое имя для людей; не идентификатор.
+          type: string
+        references:
+          description: Сохранённые ссылки на модуль; пустой список означает подключение без использования.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleUsageReference"
+        workspace:
+          description: Данные workspace.
           type: string
     entities.ModuleVersion:
       type: object
@@ -25287,6 +27041,35 @@ components:
           description: Параметры потока.
           allOf:
             - $ref: "#/components/schemas/mock_data.StreamParameters"
+    modules.ArtifactResponse:
+      type: object
+      properties:
+        created:
+          description: Сколько назначений создано массовой операцией.
+          type: boolean
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        hasCss:
+          description: Артефакт содержит module.css.
+          type: boolean
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        manifest:
+          description: Manifest артефакта с объявленными экспортами.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleArtifactManifest"
+        sha256:
+          description: Контрольная сумма SHA-256 ZIP артефакта в hex.
+          type: string
+        size:
+          description: Размер ZIP артефакта в байтах.
+          type: integer
     modules.AssetURLs:
       type: object
       properties:
@@ -25299,17 +27082,103 @@ components:
         timelinePresets:
           description: Адрес timeline-presets.json для декларативных пресетов формата 2.
           type: string
-    modules.ListResponse:
+    modules.CatalogResponse:
       type: object
       properties:
         items:
           description: Элементы страницы списка.
           type: array
           items:
-            $ref: "#/components/schemas/entities.Module"
+            $ref: "#/components/schemas/entities.ModuleCatalogItem"
         total:
           description: Общее количество элементов.
           type: integer
+    modules.CommitListResponse:
+      type: object
+      properties:
+        items:
+          description: Элементы страницы списка.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleCommit"
+        total:
+          description: Общее количество элементов.
+          type: integer
+    modules.DetailResponse:
+      type: object
+      properties:
+        archived:
+          description: Признак архивного (скрытого из активного списка) объекта.
+          type: boolean
+        deletedAt:
+          description: Время удаления (RFC 3339). Есть только у удалённых объектов (includeDeleted=true); восстановление — POST …/restore с If-Match.
+          type: string
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        exports:
+          description: 'Публичные входы модуля: экспортированные документы и ресурсы без Source.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleExportSummary"
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+        name:
+          description: Имя объекта для людей.
+          type: string
+        publishedCommit:
+          description: Текущий опубликованный коммит модуля; подписчики всегда следуют за ним.
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommitRef"
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+        updatedBy:
+          description: Кто последним изменил объект. Заполняет сервер.
+          type: string
+        versions:
+          description: Legacy-версии ZIP с SemVer для ранее сохранённых ссылок module(identity, version).
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleVersion"
+    modules.FolderRequest:
+      type: object
+      required:
+        - displayName
+        - identity
+      properties:
+        deleted:
+          description: 'Признак удаления: true удаляет объект, false восстанавливает.'
+          type: boolean
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        displayName:
+          description: Отображаемое имя для людей; не идентификатор.
+          type: string
+          maxLength: 160
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+          maxLength: 160
+        meta:
+          description: Произвольные метаданные документа (JSON-объект); сервер их не интерпретирует.
+          type: object
+        parentIdentity:
+          description: identity родительской папки; пусто — папка верхнего уровня.
+          type: string
+    modules.HistoryResponse:
+      type: object
+      properties:
+        items:
+          description: Элементы страницы списка.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleDocumentRevision"
     modules.PatchRequest:
       type: object
       properties:
@@ -25319,6 +27188,117 @@ components:
         name:
           description: Имя объекта для людей.
           type: string
+    modules.PublishRequest:
+      type: object
+      required:
+        - message
+      properties:
+        delivered:
+          description: Внутренние документы collection:identity, которые доставляются подписчикам как замыкание экспортов; без поля доставляются все документы.
+          type: array
+          items:
+            type: string
+          example:
+            - queries:airports-source
+        message:
+          description: Сообщение для человека.
+          type: string
+          maxLength: 2000
+          example: Добавлен тип Airport
+    modules.PublishResponse:
+      type: object
+      properties:
+        changes:
+          description: 'Изменения документов, вошедшие в коммит или восстановление: документ, операция, ревизии до и после.'
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleCommitChange"
+        contentHash:
+          description: SHA-256 опубликованного содержимого модуля без служебных полей; совпадение означает повтор без изменений.
+          type: string
+        created:
+          description: Сколько назначений создано массовой операцией.
+          type: boolean
+        createdAt:
+          description: Время создания (RFC 3339, UTC). Заполняет сервер.
+          type: string
+        createdBy:
+          description: Кто создал объект. Заполняет сервер; в запросах не передаётся.
+          allOf:
+            - $ref: "#/components/schemas/entities.Actor"
+        current:
+          description: Коммит является текущим опубликованным состоянием модуля.
+          type: boolean
+        draftSequence:
+          description: Ревизия черновика модуля; ETag черновика имеет вид draft:<sequence>.
+          type: integer
+        id:
+          description: Серверный UUID записи. В путях документов используется identity, а не id.
+          type: string
+        message:
+          description: Сообщение для человека.
+          type: string
+        operation:
+          description: 'Операция над документом: create, update, delete или restore.'
+          type: string
+        parentCommitId:
+          description: UUID предыдущего коммита workspace.
+          type: string
+        restoredFromId:
+          description: Коммит, содержимое которого восстановлено этим коммитом.
+          type: string
+        sequence:
+          description: Порядковый номер.
+          type: integer
+    modules.ResourceRequest:
+      type: object
+      required:
+        - contract
+        - kind
+        - label
+      properties:
+        artifactId:
+          description: ID неизменяемого кодового артефакта модуля, который реализует ресурс.
+          type: string
+        contract:
+          description: 'Совместимый контракт ресурса: sfc-renderer:<Tag> для рендерера или timeline-preset для пресета TimelineChart.'
+          type: string
+          maxLength: 160
+          example: sfc-renderer:Table
+        definition:
+          description: Декларативное определение пресета TimelineChart (формат 2) без кода.
+          type: object
+        description:
+          description: Произвольное описание для людей.
+          type: string
+        entrypoint:
+          description: Имя реализации внутри module.js, под которым хост регистрирует ресурс.
+          type: string
+        folderIdentity:
+          description: identity папки коллекции, в которой лежит документ; пусто — корень коллекции.
+          type: string
+        kind:
+          description: Вид объекта.
+          type: string
+          enum:
+            - renderer
+            - timeline-preset
+          example: renderer
+        label:
+          description: Отображаемое имя.
+          type: string
+          maxLength: 160
+    modules.UsageResponse:
+      type: object
+      properties:
+        items:
+          description: Элементы страницы списка.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleUsageWorkspace"
+        total:
+          description: Общее количество элементов.
+          type: integer
     modules.VersionResponse:
       type: object
       properties:
@@ -25838,6 +27818,14 @@ components:
         kind:
           description: Вид переносимого снимка (экспорт workspace).
           type: string
+        modules:
+          description: >-
+            Modules is set only by the live /domain response: published state of the
+
+            subscribed shared modules. Portable exports never contain it.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModulePublishedView"
         schemaVersion:
           description: Версия схемы переносимого снимка workspace (WORKSPACE_SCHEMA_VERSION backend).
           type: integer
@@ -28279,3 +30267,122 @@ components:
           description: Кто последним изменил объект. Заполняет сервер.
           allOf:
             - $ref: "#/components/schemas/entities.Actor"
+    workspace_module.LinkResponse:
+      type: object
+      properties:
+        changed:
+          description: Изменилось ли состояние подключения; false для повторного идемпотентного запроса.
+          type: boolean
+        connected:
+          description: Модуль подключён к рабочему пространству.
+          type: boolean
+        moduleIdentity:
+          description: Стабильный identity модуля.
+          type: string
+        workspaceRevision:
+          description: Ревизия рабочего пространства после изменения подключения; передавайте её в следующем If-Match.
+          type: integer
+    workspace_module.LinksResponse:
+      type: object
+      properties:
+        items:
+          description: Элементы страницы списка.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleLink"
+    workspace_module.TransferDocument:
+      type: object
+      properties:
+        exported:
+          description: Документ является публичным входом module:identity. Неэкспортированные документы доступны только как внутренние зависимости.
+          type: boolean
+          example: true
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+          example: Airport
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+          example: 3
+        type:
+          description: Тип.
+          type: string
+          example: types
+    workspace_module.TransferRequest:
+      type: object
+      properties:
+        documents:
+          description: Документы по коллекциям.
+          type: array
+          items:
+            $ref: "#/components/schemas/workspace_module.TransferDocument"
+        expectedDraftSequence:
+          description: Ожидаемая ревизия черновика модуля для optimistic locking.
+          type: integer
+          example: 12
+        message:
+          description: Сообщение для человека.
+          type: string
+        requestId:
+          description: Идентификатор запроса клиента для идемпотентности запуска AI.
+          type: string
+          format: uuid
+        rewrites:
+          description: Новый Source зависимых документов рабочего пространства, построенный Configurator по графу ссылок.
+          type: array
+          items:
+            $ref: "#/components/schemas/workspace_module.TransferRewrite"
+        targetFolder:
+          description: Identity папки модуля для переносимых документов; без поля — корень модуля.
+          type: string
+          example: airports
+    workspace_module.TransferResponse:
+      type: object
+      properties:
+        commit:
+          description: 'Флаг персонального токена: разрешены коммиты и релизы. Требует scope=write и роли Admin у владельца.'
+          allOf:
+            - $ref: "#/components/schemas/entities.ModuleCommit"
+        connected:
+          description: Модуль подключён к рабочему пространству.
+          type: boolean
+        dryRun:
+          description: Результат проверки плана без изменения данных.
+          type: boolean
+        moved:
+          description: Сколько документов перемещено.
+          type: array
+          items:
+            type: string
+        rewritten:
+          description: Документы рабочего пространства, ссылки которых переключены на квалифицированные имена.
+          type: array
+          items:
+            type: string
+    workspace_module.TransferRewrite:
+      type: object
+      properties:
+        identity:
+          description: Стабильный строковый идентификатор документа, уникальный в коллекции workspace (до 160 символов). Используется в путях API и ссылках между документами; задаётся при создании.
+          type: string
+          example: airport-board
+        revision:
+          description: 'Текущая revision объекта: целое, растёт на 1 при каждом изменении. Передавайте её в If-Match при изменении, удалении и восстановлении; при несовпадении — 409 revision_conflict.'
+          type: integer
+          example: 7
+        source:
+          description: 'Исходный текст документа (source-first): строка до 8 МиБ в формате коллекции. Сервер хранит его как есть; формат описан в справочнике коллекции.'
+          type: string
+        type:
+          description: Тип.
+          type: string
+          example: compositions
+    workspace_module.UsageResponse:
+      type: object
+      properties:
+        items:
+          description: Элементы страницы списка.
+          type: array
+          items:
+            $ref: "#/components/schemas/entities.ModuleUsageReference"
