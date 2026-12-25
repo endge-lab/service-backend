@@ -18,7 +18,7 @@ type ReleaseRepository interface {
 // PortableRepository задаёт порт хранения переносимых пакетов для use case-слоя.
 type PortableRepository interface {
 	ExportWorkspace(context.Context, string, *int64) (json.RawMessage, error)
-	ExportLiveWorkspace(context.Context, string) (json.RawMessage, error)
+	ExportLiveWorkspace(context.Context, string, entities.SnapshotView) (json.RawMessage, error)
 }
 
 // SnapshotRepository задаёт хранение временных планов и страховочных копий полного импорта.

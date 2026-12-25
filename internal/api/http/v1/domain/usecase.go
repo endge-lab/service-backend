@@ -11,7 +11,7 @@ import (
 )
 
 type UseCase interface {
-	ReadLive(context.Context, func(string) bool) (string, json.RawMessage, error)
+	ReadLive(context.Context, entities.SnapshotView, func(string) bool) (string, json.RawMessage, error)
 	Status(context.Context) (*entities.DomainStatus, error)
 	Export(context.Context) (json.RawMessage, error)
 	ExportWithOptions(context.Context, workspace_state.ExportOptions, string) (json.RawMessage, error)

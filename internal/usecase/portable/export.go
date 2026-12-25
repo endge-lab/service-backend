@@ -33,6 +33,6 @@ func (s *UseCase) Live(ctx context.Context) (json.RawMessage, error) {
 }
 
 // ReadLive checks the current version before building the snapshot.
-func (s *UseCase) ReadLive(ctx context.Context, matches func(string) bool) (string, json.RawMessage, error) {
-	return s.coordinator.ReadLive(ctx, matches)
+func (s *UseCase) ReadLive(ctx context.Context, view entities.SnapshotView, matches func(string) bool) (string, json.RawMessage, error) {
+	return s.coordinator.ReadLive(ctx, view, matches)
 }

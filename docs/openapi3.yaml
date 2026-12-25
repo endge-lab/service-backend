@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.35.0
+  version: 0.36.0
 paths:
   /api/session/me:
     get:
@@ -6560,6 +6560,13 @@ paths:
           required: true
           schema:
             type: string
+        - description: "Состав snapshot. application – для запуска приложения: без удалённых документов, у Mock нет source и стоит contentDeferred"
+          name: view
+          in: query
+          schema:
+            type: string
+            enum:
+              - application
         - description: ETag ранее полученного рабочего snapshot
           name: If-None-Match
           in: header
@@ -6600,6 +6607,12 @@ paths:
               description: Origin, X-Endge-Workspace, Authorization, Cookie
               schema:
                 type: string
+        "400":
+          description: Некорректный view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
         "401":
           description: Требуется аутентификация
           content:
@@ -14770,6 +14783,13 @@ paths:
           schema:
             type: boolean
             default: false
+        - description: "Состав snapshot. application – для запуска приложения: у Mock нет source и стоит contentDeferred"
+          name: view
+          in: query
+          schema:
+            type: string
+            enum:
+              - application
       responses:
         "200":
           description: Portable snapshot
@@ -14805,6 +14825,12 @@ paths:
               description: X-Endge-Workspace, Authorization, Cookie
               schema:
                 type: string
+        "400":
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/shared.ErrorResponse"
         "401":
           description: Требуется аутентификация
           content:

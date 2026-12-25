@@ -25,22 +25,28 @@ import (
 // @Tags Домен
 // @Produce json
 // @Param X-Endge-Workspace header string true "Identity рабочего пространства" example(default)
+// @Param view query string false "Состав snapshot. application – для запуска приложения: без удалённых документов, у Mock нет source и стоит contentDeferred" Enums(application)
 // @Param If-None-Match header string false "ETag ранее полученного рабочего snapshot"
 // @Success 200 {object} ExportResponse "Рабочий snapshot"
 // @Success 304 "Рабочий snapshot не изменился"
 // @Header 200,304 {string} ETag "Версия рабочего snapshot"
 // @Header 200,304 {string} Cache-Control "private, no-cache"
 // @Header 200,304 {string} Vary "Origin, X-Endge-Workspace, Authorization, Cookie"
+// @Failure 400 {object} shared.ErrorResponse "Некорректный view"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
 // @Failure 403 {object} shared.ErrorResponse "Недостаточно прав"
 // @Failure 500 {object} shared.ErrorResponse "Внутренняя ошибка сервера"
 // @Security BearerAuth
 // @Router /api/v1/domain [get]
 func (h *Handler) Live(c *fiber.Ctx) error {
-	etag := func(version string) string {
-		return fmt.Sprintf("W/%q", "live:"+h.appVersion+":"+version)
+	view, err := shared.SnapshotViewQuery(c)
+	if err != nil {
+		return respond.WriteErrorResponse(c, err)
 	}
-	version, raw, err := h.usecase.ReadLive(c.UserContext(), func(version string) bool {
+	etag := func(version string) string {
+		return shared.SnapshotViewETag(fmt.Sprintf("W/%q", "live:"+h.appVersion+":"+version), view)
+	}
+	version, raw, err := h.usecase.ReadLive(c.UserContext(), view, func(version string) bool {
 		return shared.IfNoneMatch(c, etag(version))
 	})
 	if err != nil {
