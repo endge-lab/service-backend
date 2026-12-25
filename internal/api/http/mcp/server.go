@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/endge-lab/service-backend/internal/domain/entities"
+	"github.com/endge-lab/service-backend/internal/usecase/modules"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
@@ -28,8 +29,8 @@ type Config struct {
 // token — запрос по персональному токену: административные коллекции (auth-profiles)
 // токену недоступны (access_token_admin_forbidden), инструменты изменения их не предлагают.
 type permissions struct {
-	write, commit, delete, token bool
-	workspace                    workspaceTools
+	write, commit, delete, token, modules bool
+	workspace                             workspaceTools
 }
 
 type workspaceTools int
@@ -45,10 +46,10 @@ const (
 func permissionsFrom(ctx context.Context) permissions {
 	token, ok := entities.AccessTokenFromContext(ctx)
 	if !ok {
-		return permissions{write: true, commit: true, delete: true}
+		return permissions{write: true, commit: true, delete: true, modules: modules.CanReadState(ctx)}
 	}
 	write := token.CanWrite()
-	allowed := permissions{write: write, commit: write && token.CanCommit, delete: write && token.CanDelete, token: true}
+	allowed := permissions{write: write, commit: write && token.CanCommit, delete: write && token.CanDelete, token: true, modules: modules.CanReadState(ctx)}
 	if token.CanManageWorkspaces() {
 		allowed.workspace = workspaceToolsManage
 		if token.OwnerPlatformAdmin {
@@ -68,6 +69,7 @@ func instructions(docs *docsSource) string {
 	text.WriteString(`Инструменты работают с Endge Service Backend от имени владельца токена (или пользователя JWT) через те же use case, что REST API.
 Порядок: endge_status → endge_list_workspaces → чтение (endge_get_workspace, endge_list_documents, endge_get_document) → изменение → endge_commit_plan.
 Если токен выпущен на один workspace, параметр workspace можно опустить. С токеном на все доступные workspace или JWT передавайте identity явным параметром workspace.
+Общие модули действуют на весь Backend. Каталог endge_list_modules не содержит исходников. При наличии endge_get_module_state прочитайте состояние и changeSequence. Для документов модуля используйте endge_get_module_document и endge_update_module_document, а не инструменты workspace. Изменения сразу видны подписчикам. Перед изменением проверьте endge_module_usage. Публикация кода, перенос, удаление, откат и коммит требуют явного поручения. См. agents/modules.md.
 Управление workspace доступно токену с отдельным флагом и текущими правами владельца. Для изменения и архивации берите revision из endge_list_workspaces, для восстановления — из endge_list_workspace_archive.
 Документы описываются полем source на DSL Endge (defineQuery, defineComponent и т. д.). Перед созданием прочитайте похожий документ той же коллекции или проверенный пример (страница agents/document-examples.md); текущее значение поля версии формата коллекции (sourceVersion или modelVersion) и другие обязательные поля указаны в описании endge_create_document.
 Профили авторизации (auth-profiles) меняет только пользователь с ролью Admin: персональному токену они недоступны (access_token_admin_forbidden). Без профиля указывайте в Query и Stream auth: { mode: 'inherit' } или попросите пользователя создать профиль в Configurator.

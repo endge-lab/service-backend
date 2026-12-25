@@ -238,7 +238,7 @@ codes:
   module_platform_admin_required:
     use: platform-role
     meaning: "Изменять каталог, содержимое и историю модулей может администратор платформы."
-    action: "Используйте сессию администратора платформы."
+    action: "Для MCP проверьте роль Platform Admin владельца и allWorkspaces токена. Для REST используйте сессию администратора платформы."
   # --- Управление доступом ---
   access_grant_id_invalid:
     use: fix-field

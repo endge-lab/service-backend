@@ -104,19 +104,21 @@ type ModuleArtifactExport struct {
 
 // ModuleCommit is a named checkpoint in the module history with a full snapshot.
 type ModuleCommit struct {
-	ID             string                `json:"id"`
-	ParentCommitID *string               `json:"parentCommitId,omitempty"`
-	Sequence       int64                 `json:"sequence"`
-	ChangeSequence int64                 `json:"changeSequence"`
-	Message        string                `json:"message"`
-	Operation      string                `json:"operation"`
-	RestoredFromID *string               `json:"restoredFromId,omitempty"`
-	ContentHash    string                `json:"contentHash"`
-	CreatedBy      Actor                 `json:"createdBy"`
-	CreatedAt      time.Time             `json:"createdAt"`
-	Current        bool                  `json:"current"`
-	Changes        []ModuleCommitChange  `json:"changes,omitempty"`
-	Snapshot       *ModuleCommitSnapshot `json:"-"`
+	AccessTokenID   *string               `json:"accessTokenId,omitempty"`
+	AccessTokenName *string               `json:"accessTokenName,omitempty"`
+	ID              string                `json:"id"`
+	ParentCommitID  *string               `json:"parentCommitId,omitempty"`
+	Sequence        int64                 `json:"sequence"`
+	ChangeSequence  int64                 `json:"changeSequence"`
+	Message         string                `json:"message"`
+	Operation       string                `json:"operation"`
+	RestoredFromID  *string               `json:"restoredFromId,omitempty"`
+	ContentHash     string                `json:"contentHash"`
+	CreatedBy       Actor                 `json:"createdBy"`
+	CreatedAt       time.Time             `json:"createdAt"`
+	Current         bool                  `json:"current"`
+	Changes         []ModuleCommitChange  `json:"changes,omitempty"`
+	Snapshot        *ModuleCommitSnapshot `json:"-"`
 }
 
 // ModuleCommitChange summarizes a difference between a commit and its parent.
@@ -230,6 +232,8 @@ type ModuleState struct {
 // ModuleRevision is one change in the module history: a document, folder or
 // resource snapshot after a create, update, delete, restore or transfer.
 type ModuleRevision struct {
+	AccessTokenID   *string         `json:"accessTokenId,omitempty"`
+	AccessTokenName *string         `json:"accessTokenName,omitempty"`
 	ID              string          `json:"id"`
 	ChangeSequence  int64           `json:"changeSequence"`
 	Kind            string          `json:"kind" example:"document"`

@@ -22,18 +22,6 @@ func NewUseCase(repository ports.ModuleRepository, tx ports.TxManager) *UseCase 
 	return &UseCase{repository: repository, tx: tx}
 }
 
-func requirePublisher(ctx context.Context) (string, error) {
-	actor, err := shared.Actor(ctx)
-	if err != nil {
-		return "", err
-	}
-	_, token := entities.AccessTokenFromContext(ctx)
-	if !actor.PlatformAdmin || token {
-		return "", domainerrors.Forbidden("module_platform_admin_required", "Publishing modules requires a platform admin session")
-	}
-	return actor.User.ID, nil
-}
-
 func (*UseCase) AuthorizePublish(ctx context.Context) error {
 	_, err := requirePublisher(ctx)
 	return err
@@ -61,7 +49,7 @@ func validate(value *entities.Module) error {
 
 func (u *UseCase) List(ctx context.Context, deleted bool) ([]entities.Module, error) {
 	if deleted {
-		if _, err := requirePublisher(ctx); err != nil {
+		if err := requireReader(ctx); err != nil {
 			return nil, err
 		}
 	} else if _, err := shared.Actor(ctx); err != nil {
@@ -93,6 +81,9 @@ func (u *UseCase) Detail(ctx context.Context, identity string) (entities.ModuleD
 func (u *UseCase) Create(ctx context.Context, value entities.Module, data []byte) (result entities.ModuleDetail, err error) {
 	actor, err := requirePublisher(ctx)
 	if err != nil {
+		return result, err
+	}
+	if err = requireFlags(ctx, true, false); err != nil {
 		return result, err
 	}
 	if err = validate(&value); err != nil {
@@ -150,6 +141,9 @@ func (u *UseCase) SetDeleted(ctx context.Context, identity string, revision int6
 	if err != nil {
 		return entities.Module{}, err
 	}
+	if err = requireFlags(ctx, false, deleted); err != nil {
+		return entities.Module{}, err
+	}
 	value, err := u.repository.GetModule(ctx, identity)
 	if err != nil {
 		return entities.Module{}, catalogError(err)
@@ -161,6 +155,9 @@ func (u *UseCase) SetDeleted(ctx context.Context, identity string, revision int6
 func (u *UseCase) Publish(ctx context.Context, identity string, data []byte) (entities.ModuleVersion, error) {
 	actor, err := requirePublisher(ctx)
 	if err != nil {
+		return entities.ModuleVersion{}, err
+	}
+	if err = requireFlags(ctx, true, false); err != nil {
 		return entities.ModuleVersion{}, err
 	}
 	value, err := u.activeModule(ctx, identity)

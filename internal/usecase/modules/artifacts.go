@@ -90,7 +90,7 @@ func (c *Content) UploadArtifact(ctx context.Context, identity string, data []by
 // a published commit. Readers are platform admins or members of a workspace linked
 // to the module, so unpublished code is never served to consumers.
 func (c *Content) ReadArtifactAsset(ctx context.Context, identity, artifactID, name, workspaceID string) ([]byte, error) {
-	current, err := shared.Actor(ctx)
+	_, err := shared.Actor(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +101,7 @@ func (c *Content) ReadArtifactAsset(ctx context.Context, identity, artifactID, n
 	if err != nil {
 		return nil, contentError(err)
 	}
-	_, viaToken := entities.AccessTokenFromContext(ctx)
-	platform := current.PlatformAdmin && !viaToken
+	platform := CanReadState(ctx)
 	if !platform {
 		published, inErr := c.content.ModuleArtifactInUse(ctx, module.ID, artifactID)
 		if inErr != nil {

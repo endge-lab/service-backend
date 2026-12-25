@@ -19,10 +19,7 @@ func (r *EndgeRepository) NextWorkspaceSequence(ctx context.Context, workspaceID
 // Отметка берётся из context, поэтому её получают все пути записи без изменения сигнатур use case.
 func (r *EndgeRepository) CreateMutationBatch(ctx context.Context, workspaceID *string, kind, actor string) (string, error) {
 	id := uuid.NewString()
-	var accessTokenID *string
-	if principal, ok := entities.AccessTokenFromContext(ctx); ok {
-		accessTokenID = &principal.TokenID
-	}
+	accessTokenID := mutationTokenID(ctx)
 	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO mutation_batches(id,workspace_id,kind,actor_user_id,access_token_id) VALUES($1,$2,$3,$4,$5)`, id, workspaceID, kind, actor, accessTokenID)
 	return id, err
 }
@@ -164,4 +161,11 @@ func (r *EndgeRepository) GetFacetDocumentRevision(ctx context.Context, workspac
 		return nil, err
 	}
 	return r.getRevisionByDocumentID(ctx, workspaceID, entities.CollectionFacetDocuments, document.ID, revisionID)
+}
+
+func mutationTokenID(ctx context.Context) *string {
+	if p, ok := entities.AccessTokenFromContext(ctx); ok {
+		return &p.TokenID
+	}
+	return nil
 }

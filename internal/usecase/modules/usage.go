@@ -43,8 +43,7 @@ func (c *Content) Usage(ctx context.Context, identity string, query UsageQuery) 
 	if err != nil {
 		return UsagePage{}, contentError(err)
 	}
-	_, viaToken := entities.AccessTokenFromContext(ctx)
-	platform := current.PlatformAdmin && !viaToken
+	platform := CanReadState(ctx)
 	if token, ok := entities.AccessTokenFromContext(ctx); ok && token.WorkspaceIdentity != "" {
 		// A workspace-scoped token sees only its own workspace.
 		query.Workspace = token.WorkspaceIdentity

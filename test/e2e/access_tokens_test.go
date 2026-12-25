@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/endge-lab/service-backend/internal/config"
 	"github.com/endge-lab/service-backend/test/support"
 	"github.com/gofiber/fiber/v2"
 )
@@ -35,7 +36,7 @@ func TestAccessTokensLifecycle(t *testing.T) {
 	expiresAt := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 
 	// Ограничения выпуска.
-	tooLong := perform(t, app, http.MethodPost, "/api/v1/access-tokens", map[string]any{"workspaceIdentity": "afl", "name": "long", "expiresAt": time.Now().Add(31 * 24 * time.Hour).UTC().Format(time.RFC3339)}, editorHeaders)
+	tooLong := perform(t, app, http.MethodPost, "/api/v1/access-tokens", map[string]any{"workspaceIdentity": "afl", "name": "long", "expiresAt": time.Now().Add(config.DefaultAccessTokenMaxTTL + time.Hour).UTC().Format(time.RFC3339)}, editorHeaders)
 	assertErrorCode(t, tooLong, fiber.StatusBadRequest, "access_token_expiry_too_long")
 	missingExpiry := perform(t, app, http.MethodPost, "/api/v1/access-tokens", map[string]any{"workspaceIdentity": "afl", "name": "no expiry"}, editorHeaders)
 	assertStatus(t, missingExpiry, fiber.StatusBadRequest)
@@ -81,7 +82,7 @@ func TestAccessTokensLifecycle(t *testing.T) {
 	// Список: секрет не возвращается; Platform Admin видит чужие токены.
 	list := decodeObject(t, perform(t, app, http.MethodGet, "/api/v1/access-tokens", nil, editorHeaders))
 	listed, _ := list["items"].([]any)
-	if len(listed) != 2 || numberField(t, list, "maxTtlSeconds") != int((30*24*time.Hour)/time.Second) {
+	if len(listed) != 2 || numberField(t, list, "maxTtlSeconds") != int(config.DefaultAccessTokenMaxTTL/time.Second) {
 		t.Fatalf("unexpected token list: %v", list)
 	}
 	for _, raw := range listed {

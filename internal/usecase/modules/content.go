@@ -95,7 +95,7 @@ func (c *Content) CreateEmpty(ctx context.Context, value entities.Module) (entit
 // State returns the live state of a module with internal documents (platform admin only).
 // Subscribed workspaces receive the same state at once (delivered documents only).
 func (c *Content) State(ctx context.Context, identity string) (entities.ModuleState, error) {
-	if _, err := requirePublisher(ctx); err != nil {
+	if err := requireReader(ctx); err != nil {
 		return entities.ModuleState{}, err
 	}
 	module, err := c.catalog.GetModule(ctx, identity)
@@ -393,6 +393,9 @@ func (c *Content) PatchDocument(ctx context.Context, identity, kind, documentIde
 			delete(patch, "exported")
 		}
 		if deleted, ok := patch["deleted"].(bool); ok {
+			if flagErr := requireFlags(ctx, false, deleted); flagErr != nil {
+				return flagErr
+			}
 			delete(patch, "deleted")
 			now := time.Now().UTC()
 			if deleted && existing.DeletedAt == nil {
@@ -427,7 +430,7 @@ func (c *Content) PatchDocument(ctx context.Context, identity, kind, documentIde
 
 // DocumentHistory lists revisions of a module document, including carried-over workspace history.
 func (c *Content) DocumentHistory(ctx context.Context, identity, kind, documentIdentity string) ([]entities.ModuleRevision, error) {
-	if _, err := requirePublisher(ctx); err != nil {
+	if err := requireReader(ctx); err != nil {
 		return nil, err
 	}
 	module, err := c.catalog.GetModule(ctx, identity)
@@ -447,6 +450,9 @@ func (c *Content) DocumentHistory(ctx context.Context, identity, kind, documentI
 func (c *Content) SaveFolder(ctx context.Context, identity string, value entities.ModuleFolder, expected int, deleted bool) (entities.ModuleFolder, error) {
 	module, actor, err := c.editableModule(ctx, identity)
 	if err != nil {
+		return value, err
+	}
+	if err = requireFlags(ctx, false, deleted); err != nil {
 		return value, err
 	}
 	value.Identity, value.DisplayName = strings.TrimSpace(value.Identity), strings.TrimSpace(value.DisplayName)
@@ -527,6 +533,9 @@ func (c *Content) SaveFolder(ctx context.Context, identity string, value entitie
 func (c *Content) SaveResource(ctx context.Context, identity string, value entities.ModuleResource, expected int, deleted bool) (entities.ModuleResource, error) {
 	module, actor, err := c.editableModule(ctx, identity)
 	if err != nil {
+		return value, err
+	}
+	if err = requireFlags(ctx, false, deleted); err != nil {
 		return value, err
 	}
 	if !deleted {
@@ -623,6 +632,9 @@ func (c *Content) Commit(ctx context.Context, identity string, expectedSequence 
 	if err != nil {
 		return entities.ModuleCommit{}, false, err
 	}
+	if err = requireFlags(ctx, true, false); err != nil {
+		return entities.ModuleCommit{}, false, err
+	}
 	message = strings.TrimSpace(message)
 	if message == "" || utf8.RuneCountInString(message) > 2000 {
 		return entities.ModuleCommit{}, false, domainerrors.InvalidInput("module_commit_message_invalid", "Commit message is required")
@@ -675,7 +687,7 @@ func (c *Content) Commits(ctx context.Context, identity string, limit, offset in
 // readableModule allows platform admins to read history; other users see only
 // commit metadata through the subscriber-facing APIs.
 func (c *Content) readableModule(ctx context.Context, identity string) (entities.Module, error) {
-	if _, err := requirePublisher(ctx); err != nil {
+	if err := requireReader(ctx); err != nil {
 		return entities.Module{}, err
 	}
 	module, err := c.catalog.GetModule(ctx, identity)
@@ -793,6 +805,9 @@ func (c *Content) RestoreCommit(ctx context.Context, identity, commitID string, 
 	if err != nil {
 		return entities.ModuleCommit{}, err
 	}
+	if err = requireFlags(ctx, true, true); err != nil {
+		return entities.ModuleCommit{}, err
+	}
 	var result entities.ModuleCommit
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		current, headID, txErr := c.content.LockModule(ctx, module.ID)
@@ -871,6 +886,9 @@ func (c *Content) Revisions(ctx context.Context, identity string, filter entitie
 func (c *Content) RestoreRevision(ctx context.Context, identity, revisionID string, expectedSequence int64) (entities.ModuleRevision, error) {
 	module, actor, err := c.editableModule(ctx, identity)
 	if err != nil {
+		return entities.ModuleRevision{}, err
+	}
+	if err = requireFlags(ctx, true, true); err != nil {
 		return entities.ModuleRevision{}, err
 	}
 	var result entities.ModuleRevision
@@ -1025,7 +1043,7 @@ func Exports(moduleIdentity string, snapshot entities.ModuleCommitSnapshot) []en
 // Catalog lists catalog cards with public export summaries of the live state. Sources are never included.
 func (c *Content) Catalog(ctx context.Context, deleted bool) ([]entities.ModuleCatalogItem, error) {
 	if deleted {
-		if _, err := requirePublisher(ctx); err != nil {
+		if err := requireReader(ctx); err != nil {
 			return nil, err
 		}
 	} else if _, err := shared.Actor(ctx); err != nil {
@@ -1074,7 +1092,7 @@ func (c *Content) CatalogItem(ctx context.Context, identity string) (entities.Mo
 	}
 	value, err := c.catalog.GetModule(ctx, identity)
 	if err == nil && value.DeletedAt != nil {
-		if _, adminErr := requirePublisher(ctx); adminErr != nil {
+		if adminErr := requireReader(ctx); adminErr != nil {
 			err = ports.ErrNotFound
 		}
 	}
@@ -1095,4 +1113,35 @@ func decodeObject(raw json.RawMessage) (map[string]any, error) {
 		return nil, domainerrors.InvalidInput("invalid_json", "Request body must be a JSON object")
 	}
 	return value, nil
+}
+
+// Documents lists module-owned documents without loading artifacts or unrelated history.
+func (c *Content) Documents(ctx context.Context, identity string, includeDeleted bool) ([]entities.ModuleDocument, error) {
+	m, err := c.readableModule(ctx, identity)
+	if err != nil {
+		return nil, err
+	}
+	items, err := c.content.ListModuleDocuments(ctx, m.ID, includeDeleted)
+	return items, contentError(err)
+}
+
+// Document returns a single module-local document, including its current revision.
+func (c *Content) Document(ctx context.Context, identity, kind, document string) (entities.ModuleDocument, error) {
+	m, err := c.readableModule(ctx, identity)
+	if err != nil {
+		return entities.ModuleDocument{}, err
+	}
+	item, err := c.content.GetModuleDocument(ctx, m.ID, kind, document)
+	item.ModuleIdentity = m.Identity
+	return item, contentError(err)
+}
+
+// Revision returns one snapshot scoped to its module.
+func (c *Content) Revision(ctx context.Context, identity, id string) (entities.ModuleRevision, error) {
+	m, err := c.readableModule(ctx, identity)
+	if err != nil {
+		return entities.ModuleRevision{}, err
+	}
+	item, err := c.content.GetModuleRevision(ctx, m.ID, id)
+	return item, contentError(err)
 }

@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.33.0\n" +
+		"  version: 0.34.0\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -20522,7 +20522,7 @@ var openAPI3YAML = []byte(
 		"    post:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: \"MCP-сервер Endge (Streamable HTTP, stateless, ответы application/json). Принимает JSON-RPC сообщения MCP: initialize, tools/list, tools/call, resources/list, resources/templates/list, resources/read. Инструменты вызывают те же use case, что REST; персональный токен ограничивает workspace, набор инструментов (scope, флаги commit, delete и manageWorkspaces) и помечает изменения в истории ревизий. Accept должен содержать application/json и text/event-stream.\"\n" +
+		"      description: \"MCP-сервер Endge (Streamable HTTP, stateless, ответы application/json). Принимает JSON-RPC сообщения MCP: initialize, tools/list, tools/call, resources/list, resources/templates/list, resources/read. Инструменты вызывают те же use case, что REST; персональный токен ограничивает workspace, набор инструментов (scope, флаги commit, delete и manageWorkspaces) и помечает изменения в истории ревизий. Для общих модулей требуется Platform Admin и токен на все workspace либо сессия администратора платформы. Accept должен содержать application/json и text/event-stream.\"\n" +
 		"      tags:\n" +
 		"        - MCP\n" +
 		"      summary: \"MCP: сообщение клиента\"\n" +
@@ -20816,7 +20816,7 @@ var openAPI3YAML = []byte(
 		"        - name\n" +
 		"      properties:\n" +
 		"        allWorkspaces:\n" +
-		"          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. При выпуске передаётся вместо workspaceIdentity.\n" +
+		"          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. Для Platform Admin также открывает общие модули через MCP в пределах scope и флагов токена. При выпуске передаётся вместо workspaceIdentity.\n" +
 		"          type: boolean\n" +
 		"          example: false\n" +
 		"        commit:\n" +
@@ -20886,7 +20886,7 @@ var openAPI3YAML = []byte(
 		"      type: object\n" +
 		"      properties:\n" +
 		"        allWorkspaces:\n" +
-		"          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. При выпуске передаётся вместо workspaceIdentity.\n" +
+		"          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. Для Platform Admin также открывает общие модули через MCP в пределах scope и флагов токена. При выпуске передаётся вместо workspaceIdentity.\n" +
 		"          type: boolean\n" +
 		"          example: false\n" +
 		"        commit:\n" +
@@ -24709,6 +24709,12 @@ var openAPI3YAML = []byte(
 		"    entities.ModuleCommit:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
+		"        accessTokenId:\n" +
+		"          description: UUID персонального токена, которым выполнено изменение; пусто, если изменение сделано в пользовательской сессии.\n" +
+		"          type: string\n" +
+		"        accessTokenName:\n" +
+		"          description: Имя персонального токена, которым выполнено изменение (для аудита).\n" +
+		"          type: string\n" +
 		"        changeSequence:\n" +
 		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
 		"          type: integer\n" +
@@ -25177,6 +25183,12 @@ var openAPI3YAML = []byte(
 		"    entities.ModuleRevision:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
+		"        accessTokenId:\n" +
+		"          description: UUID персонального токена, которым выполнено изменение; пусто, если изменение сделано в пользовательской сессии.\n" +
+		"          type: string\n" +
+		"        accessTokenName:\n" +
+		"          description: Имя персонального токена, которым выполнено изменение (для аудита).\n" +
+		"          type: string\n" +
 		"        changeSequence:\n" +
 		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
 		"          type: integer\n" +
@@ -27269,6 +27281,12 @@ var openAPI3YAML = []byte(
 		"    modules.CommitResponse:\n" +
 		"      type: object\n" +
 		"      properties:\n" +
+		"        accessTokenId:\n" +
+		"          description: UUID персонального токена, которым выполнено изменение; пусто, если изменение сделано в пользовательской сессии.\n" +
+		"          type: string\n" +
+		"        accessTokenName:\n" +
+		"          description: Имя персонального токена, которым выполнено изменение (для аудита).\n" +
+		"          type: string\n" +
 		"        changeSequence:\n" +
 		"          description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'\n" +
 		"          type: integer\n" +

@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.33.0
+  version: 0.34.0
 paths:
   /api/session/me:
     get:
@@ -20517,7 +20517,7 @@ paths:
     post:
       security:
         - BearerAuth: []
-      description: "MCP-сервер Endge (Streamable HTTP, stateless, ответы application/json). Принимает JSON-RPC сообщения MCP: initialize, tools/list, tools/call, resources/list, resources/templates/list, resources/read. Инструменты вызывают те же use case, что REST; персональный токен ограничивает workspace, набор инструментов (scope, флаги commit, delete и manageWorkspaces) и помечает изменения в истории ревизий. Accept должен содержать application/json и text/event-stream."
+      description: "MCP-сервер Endge (Streamable HTTP, stateless, ответы application/json). Принимает JSON-RPC сообщения MCP: initialize, tools/list, tools/call, resources/list, resources/templates/list, resources/read. Инструменты вызывают те же use case, что REST; персональный токен ограничивает workspace, набор инструментов (scope, флаги commit, delete и manageWorkspaces) и помечает изменения в истории ревизий. Для общих модулей требуется Platform Admin и токен на все workspace либо сессия администратора платформы. Accept должен содержать application/json и text/event-stream."
       tags:
         - MCP
       summary: "MCP: сообщение клиента"
@@ -20811,7 +20811,7 @@ components:
         - name
       properties:
         allWorkspaces:
-          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. При выпуске передаётся вместо workspaceIdentity.
+          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. Для Platform Admin также открывает общие модули через MCP в пределах scope и флагов токена. При выпуске передаётся вместо workspaceIdentity.
           type: boolean
           example: false
         commit:
@@ -20881,7 +20881,7 @@ components:
       type: object
       properties:
         allWorkspaces:
-          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. При выпуске передаётся вместо workspaceIdentity.
+          description: Токен действует во всех текущих и будущих workspace, доступных владельцу. Для Platform Admin также открывает общие модули через MCP в пределах scope и флагов токена. При выпуске передаётся вместо workspaceIdentity.
           type: boolean
           example: false
         commit:
@@ -24704,6 +24704,12 @@ components:
     entities.ModuleCommit:
       type: object
       properties:
+        accessTokenId:
+          description: UUID персонального токена, которым выполнено изменение; пусто, если изменение сделано в пользовательской сессии.
+          type: string
+        accessTokenName:
+          description: Имя персонального токена, которым выполнено изменение (для аудита).
+          type: string
         changeSequence:
           description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'
           type: integer
@@ -25172,6 +25178,12 @@ components:
     entities.ModuleRevision:
       type: object
       properties:
+        accessTokenId:
+          description: UUID персонального токена, которым выполнено изменение; пусто, если изменение сделано в пользовательской сессии.
+          type: string
+        accessTokenName:
+          description: Имя персонального токена, которым выполнено изменение (для аудита).
+          type: string
         changeSequence:
           description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'
           type: integer
@@ -27264,6 +27276,12 @@ components:
     modules.CommitResponse:
       type: object
       properties:
+        accessTokenId:
+          description: UUID персонального токена, которым выполнено изменение; пусто, если изменение сделано в пользовательской сессии.
+          type: string
+        accessTokenName:
+          description: Имя персонального токена, которым выполнено изменение (для аудита).
+          type: string
         changeSequence:
           description: 'Счётчик изменений модуля: растёт с каждым изменением текущего состояния. ETag модуля имеет вид module:<changeSequence>.'
           type: integer

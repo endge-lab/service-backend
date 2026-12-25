@@ -329,28 +329,28 @@ func (r *EndgeRepository) upsertModuleResource(ctx context.Context, moduleID str
 
 // InsertModuleRevision appends one immutable entry to the module history.
 func (r *EndgeRepository) InsertModuleRevision(ctx context.Context, moduleID string, value entities.ModuleRevision) error {
-	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_revisions(module_id,change_sequence,entity_kind,entity_type,entity_id,entity_identity,display_name,revision_number,operation,origin_workspace_id,snapshot,checksum,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		moduleID, value.ChangeSequence, value.Kind, value.Type, value.EntityID, value.Identity, value.DisplayName, value.Revision, value.Operation, value.OriginWorkspace, value.Snapshot, checksumOf(value.Snapshot), value.CreatedBy.ID)
+	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_revisions(module_id,change_sequence,entity_kind,entity_type,entity_id,entity_identity,display_name,revision_number,operation,origin_workspace_id,snapshot,checksum,created_by,access_token_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		moduleID, value.ChangeSequence, value.Kind, value.Type, value.EntityID, value.Identity, value.DisplayName, value.Revision, value.Operation, value.OriginWorkspace, value.Snapshot, checksumOf(value.Snapshot), value.CreatedBy.ID, mutationTokenID(ctx))
 	return err
 }
 
 // CopyWorkspaceDocumentHistory carries existing workspace revisions over to the module on transfer.
 func (r *EndgeRepository) CopyWorkspaceDocumentHistory(ctx context.Context, moduleID, workspaceID, kind, documentID string, sequence int64) error {
-	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_revisions(module_id,change_sequence,entity_kind,entity_type,entity_id,entity_identity,display_name,revision_number,operation,origin_workspace_id,snapshot,checksum,created_by,created_at)
-		SELECT $1,$5,'document',document_type,document_id::text,document_identity,COALESCE(snapshot->>'displayName',document_identity),revision_number,'history',workspace_id,snapshot,checksum,created_by,created_at
+	_, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_revisions(module_id,change_sequence,entity_kind,entity_type,entity_id,entity_identity,display_name,revision_number,operation,origin_workspace_id,snapshot,checksum,created_by,created_at,access_token_id)
+		SELECT $1,$5,'document',document_type,document_id::text,document_identity,COALESCE(snapshot->>'displayName',document_identity),revision_number,'history',workspace_id,snapshot,checksum,created_by,created_at,(SELECT access_token_id FROM mutation_batches WHERE id=document_revisions.mutation_batch_id)
 		FROM document_revisions WHERE workspace_id=$2 AND document_type=$3 AND document_id=$4 ORDER BY revision_number`, moduleID, workspaceID, kind, documentID, sequence)
 	return err
 }
 
 const moduleRevisionSelect = `SELECT x.id::text,x.change_sequence,x.entity_kind,x.entity_type,x.entity_id,x.entity_identity,x.display_name,x.revision_number,x.operation,w.identity,
-	x.change_sequence <= COALESCE(hc.change_sequence,0),x.created_at,` + "%s" + `,%s
-	FROM module_revisions x JOIN service_users u ON u.id=x.created_by LEFT JOIN workspaces w ON w.id=x.origin_workspace_id
+	x.change_sequence <= COALESCE(hc.change_sequence,0),x.created_at,` + "%s" + `,%s,x.access_token_id::text,pat.name
+	FROM module_revisions x LEFT JOIN access_tokens pat ON pat.id=x.access_token_id JOIN service_users u ON u.id=x.created_by LEFT JOIN workspaces w ON w.id=x.origin_workspace_id
 	JOIN modules m ON m.id=x.module_id LEFT JOIN module_commits hc ON hc.id=m.head_commit_id`
 
 func scanModuleRevision(row scanner) (entities.ModuleRevision, error) {
 	var value entities.ModuleRevision
 	var actor, snapshot []byte
-	err := row.Scan(&value.ID, &value.ChangeSequence, &value.Kind, &value.Type, &value.EntityID, &value.Identity, &value.DisplayName, &value.Revision, &value.Operation, &value.OriginWorkspace, &value.Committed, &value.CreatedAt, &actor, &snapshot)
+	err := row.Scan(&value.ID, &value.ChangeSequence, &value.Kind, &value.Type, &value.EntityID, &value.Identity, &value.DisplayName, &value.Revision, &value.Operation, &value.OriginWorkspace, &value.Committed, &value.CreatedAt, &actor, &snapshot, &value.AccessTokenID, &value.AccessTokenName)
 	if err != nil {
 		return value, repositoryError(err)
 	}
@@ -475,8 +475,8 @@ func (r *EndgeRepository) InsertModuleCommit(ctx context.Context, moduleID strin
 		return value, err
 	}
 	value.Sequence = sequence
-	if _, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_commits(id,module_id,parent_commit_id,sequence,change_sequence,message,operation,restored_from_id,content_hash,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		value.ID, moduleID, value.ParentCommitID, sequence, value.ChangeSequence, value.Message, value.Operation, value.RestoredFromID, value.ContentHash, value.CreatedBy.ID); err != nil {
+	if _, err := r.executor(ctx).Exec(ctx, `INSERT INTO module_commits(id,module_id,parent_commit_id,sequence,change_sequence,message,operation,restored_from_id,content_hash,created_by,access_token_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		value.ID, moduleID, value.ParentCommitID, sequence, value.ChangeSequence, value.Message, value.Operation, value.RestoredFromID, value.ContentHash, value.CreatedBy.ID, mutationTokenID(ctx)); err != nil {
 		return value, err
 	}
 	for _, folder := range snapshot.Folders {
@@ -503,14 +503,14 @@ func (r *EndgeRepository) InsertModuleCommit(ctx context.Context, moduleID strin
 	return r.GetModuleCommit(ctx, moduleID, value.ID, false)
 }
 
-const moduleCommitSelect = `SELECT c.id::text,c.parent_commit_id::text,c.sequence,c.change_sequence,c.message,c.operation,c.restored_from_id::text,c.content_hash,%s,c.created_at,(m.head_commit_id=c.id)
-	FROM module_commits c JOIN modules m ON m.id=c.module_id JOIN service_users u ON u.id=c.created_by`
+const moduleCommitSelect = `SELECT c.id::text,c.parent_commit_id::text,c.sequence,c.change_sequence,c.message,c.operation,c.restored_from_id::text,c.content_hash,%s,c.created_at,(m.head_commit_id=c.id),c.access_token_id::text,pat.name
+	FROM module_commits c LEFT JOIN access_tokens pat ON pat.id=c.access_token_id JOIN modules m ON m.id=c.module_id JOIN service_users u ON u.id=c.created_by`
 
 func scanModuleCommit(row scanner) (entities.ModuleCommit, error) {
 	var value entities.ModuleCommit
 	var actor []byte
 	var current *bool
-	if err := row.Scan(&value.ID, &value.ParentCommitID, &value.Sequence, &value.ChangeSequence, &value.Message, &value.Operation, &value.RestoredFromID, &value.ContentHash, &actor, &value.CreatedAt, &current); err != nil {
+	if err := row.Scan(&value.ID, &value.ParentCommitID, &value.Sequence, &value.ChangeSequence, &value.Message, &value.Operation, &value.RestoredFromID, &value.ContentHash, &actor, &value.CreatedAt, &current, &value.AccessTokenID, &value.AccessTokenName); err != nil {
 		return value, repositoryError(err)
 	}
 	value.Current = current != nil && *current

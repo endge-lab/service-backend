@@ -40,14 +40,16 @@ func (r *EndgeRepository) GetModule(ctx context.Context, identity string) (entit
 }
 
 func (r *EndgeRepository) CreateOrRestoreModule(ctx context.Context, value entities.Module) (entities.Module, error) {
+	// Agents restore archived identities explicitly with their current revision.
+	_, viaToken := entities.AccessTokenFromContext(ctx)
 	saved, err := scanModule(r.executor(ctx).QueryRow(ctx, `INSERT INTO modules (identity,name,description,updated_by)
 		VALUES ($1,$2,$3,$4)
 		ON CONFLICT (identity) DO UPDATE SET
 			name=EXCLUDED.name, description=EXCLUDED.description, updated_by=EXCLUDED.updated_by,
 			deleted_at=NULL, revision=modules.revision+1
-		WHERE modules.deleted_at IS NOT NULL
+		WHERE modules.deleted_at IS NOT NULL AND $5
 		RETURNING `+moduleColumns,
-		value.Identity, value.Name, value.Description, value.UpdatedBy))
+		value.Identity, value.Name, value.Description, value.UpdatedBy, !viaToken))
 	if errors.Is(err, ports.ErrNotFound) {
 		return saved, ports.ErrModuleConflict
 	}
