@@ -25,6 +25,7 @@ type moduleCardInput struct {
 }
 type modulePatchInput struct {
 	moduleCardInput
+	NewIdentity *string `json:"newIdentity,omitempty" jsonschema:"Новый identity только по явной просьбе для модуля без зависимостей. В identity укажите текущее значение."`
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
 }
@@ -123,14 +124,14 @@ func (t *tools) registerModuleWrites(s *mcp.Server) {
 	moduleTool(t, s, "create_module", "Создать пустой общий модуль на всём Backend.", mutating("Создать модуль", false), func(ctx context.Context, in moduleCreateInput) (any, error) {
 		return m.CreateEmpty(ctx, entities.Module{Identity: in.Identity, Name: in.Name, Description: in.Description})
 	})
-	moduleTool(t, s, "update_module", "Изменить название или описание по revision карточки.", mutating("Изменить модуль", false), func(ctx context.Context, in modulePatchInput) (any, error) {
+	moduleTool(t, s, "update_module", "Изменить название, описание или идентификатор по revision карточки. Перед сменой идентификатора проверьте endge_module_usage. При наличии зависимостей переименование заблокировано.", mutating("Изменить модуль", false), func(ctx context.Context, in modulePatchInput) (any, error) {
 		if in.Revision <= 0 {
 			return nil, shared.PreconditionRequired()
 		}
-		if in.Name == nil && in.Description == nil {
-			return nil, invalidModuleInput("Provide name or description")
+		if in.Name == nil && in.Description == nil && in.NewIdentity == nil {
+			return nil, invalidModuleInput("Provide name, description or newIdentity")
 		}
-		return m.Patch(ctx, in.Identity, in.Revision, in.Name, in.Description)
+		return m.Patch(ctx, in.Identity, in.Revision, in.Name, in.Description, in.NewIdentity)
 	})
 	moduleTool(t, s, "restore_module", "Восстановить модуль из архива по revision карточки.", mutating("Восстановить модуль", true), func(ctx context.Context, in moduleCardInput) (any, error) {
 		if in.Revision <= 0 {

@@ -13,7 +13,7 @@ info:
     «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).
   title: Endge Service Backend API
   contact: {}
-  version: 0.34.0
+  version: 0.35.0
 paths:
   /api/session/me:
     get:
@@ -11933,10 +11933,10 @@ paths:
     patch:
       security:
         - BearerAuth: []
-      description: Операция администратора платформы. Каталог общий для всех рабочих пространств.
+      description: Администратор платформы может менять название и описание независимо от идентификатора. Для смены идентификатора передайте newIdentity по старому адресу. Подключения, сохранённые ссылки, история привязок и ZIP блокируют переименование. При конфликте изменения карточки не сохраняются.
       tags:
         - Модули
-      summary: Изменить название или описание
+      summary: Изменить карточку общего модуля
       operationId: patchModule
       parameters:
         - description: Идентификатор модуля
@@ -11956,6 +11956,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/modules.PatchRequest"
+            example:
+              newIdentity: airport-directory
         description: Изменяемые поля
         required: true
       responses:
@@ -27408,6 +27410,10 @@ components:
         name:
           description: Имя объекта для людей.
           type: string
+        newIdentity:
+          description: Новый идентификатор модуля без зависимостей. От 1 до 128 символов, строчные латинские буквы и цифры, разделённые одиночными дефисами. Текущий идентификатор передайте в пути.
+          type: string
+          example: airport-directory
     modules.ResourceRequest:
       type: object
       required:

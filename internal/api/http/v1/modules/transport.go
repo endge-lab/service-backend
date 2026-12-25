@@ -30,6 +30,7 @@ type AssetURLs struct {
 }
 
 type PatchRequest struct {
+	NewIdentity *string `json:"newIdentity,omitempty" example:"airport-directory"`
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
 }

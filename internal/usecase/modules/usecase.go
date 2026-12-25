@@ -113,7 +113,7 @@ func (u *UseCase) Create(ctx context.Context, value entities.Module, data []byte
 	return result, catalogError(err)
 }
 
-func (u *UseCase) Patch(ctx context.Context, identity string, revision int64, name, description *string) (entities.Module, error) {
+func (u *UseCase) Patch(ctx context.Context, identity string, revision int64, name, description, newIdentity *string) (entities.Module, error) {
 	actor, err := requirePublisher(ctx)
 	if err != nil {
 		return entities.Module{}, err
@@ -121,6 +121,12 @@ func (u *UseCase) Patch(ctx context.Context, identity string, revision int64, na
 	value, err := u.activeModule(ctx, identity)
 	if err != nil {
 		return value, catalogError(err)
+	}
+	if newIdentity != nil {
+		if !validIdentity(*newIdentity) {
+			return value, domainerrors.InvalidInput("module_metadata_invalid", "Module identity must be lowercase kebab-case, up to 128 characters")
+		}
+		value.Identity = *newIdentity
 	}
 	if name != nil {
 		value.Name = *name
@@ -132,7 +138,22 @@ func (u *UseCase) Patch(ctx context.Context, identity string, revision int64, na
 		return value, err
 	}
 	value.Revision, value.UpdatedBy = revision, actor
-	value, err = u.repository.PatchModule(ctx, value)
+	if value.Identity == identity {
+		value, err = u.repository.PatchModule(ctx, identity, value)
+		return value, catalogError(err)
+	}
+	err = u.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		reason, checkErr := u.repository.ModuleRenameBlocker(ctx, value, identity)
+		if checkErr != nil {
+			return checkErr
+		}
+		if reason != "" {
+			return domainerrors.WithDetails(domainerrors.Conflict("module_identity_blocked", "Cannot change module identity: "+reason), map[string]any{"reason": reason})
+		}
+		saved, saveErr := u.repository.PatchModule(ctx, identity, value)
+		value = saved
+		return saveErr
+	})
 	return value, catalogError(err)
 }
 

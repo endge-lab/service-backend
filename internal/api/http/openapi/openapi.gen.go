@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.34.0\n" +
+		"  version: 0.35.0\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -11938,10 +11938,10 @@ var openAPI3YAML = []byte(
 		"    patch:\n" +
 		"      security:\n" +
 		"        - BearerAuth: []\n" +
-		"      description: Операция администратора платформы. Каталог общий для всех рабочих пространств.\n" +
+		"      description: Администратор платформы может менять название и описание независимо от идентификатора. Для смены идентификатора передайте newIdentity по старому адресу. Подключения, сохранённые ссылки, история привязок и ZIP блокируют переименование. При конфликте изменения карточки не сохраняются.\n" +
 		"      tags:\n" +
 		"        - Модули\n" +
-		"      summary: Изменить название или описание\n" +
+		"      summary: Изменить карточку общего модуля\n" +
 		"      operationId: patchModule\n" +
 		"      parameters:\n" +
 		"        - description: Идентификатор модуля\n" +
@@ -11961,6 +11961,8 @@ var openAPI3YAML = []byte(
 		"          application/json:\n" +
 		"            schema:\n" +
 		"              $ref: \"#/components/schemas/modules.PatchRequest\"\n" +
+		"            example:\n" +
+		"              newIdentity: airport-directory\n" +
 		"        description: Изменяемые поля\n" +
 		"        required: true\n" +
 		"      responses:\n" +
@@ -27413,6 +27415,10 @@ var openAPI3YAML = []byte(
 		"        name:\n" +
 		"          description: Имя объекта для людей.\n" +
 		"          type: string\n" +
+		"        newIdentity:\n" +
+		"          description: Новый идентификатор модуля без зависимостей. От 1 до 128 символов, строчные латинские буквы и цифры, разделённые одиночными дефисами. Текущий идентификатор передайте в пути.\n" +
+		"          type: string\n" +
+		"          example: airport-directory\n" +
 		"    modules.ResourceRequest:\n" +
 		"      type: object\n" +
 		"      required:\n" +

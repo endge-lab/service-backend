@@ -93,7 +93,7 @@ func (c *Content) Transfer(ctx context.Context, identity string, request Transfe
 	}
 	var result TransferResult
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, headID, txErr := c.content.LockModule(ctx, module.ID)
+		current, headID, txErr := c.content.LockModule(ctx, module.ID, module.Identity)
 		if txErr != nil {
 			return txErr
 		}

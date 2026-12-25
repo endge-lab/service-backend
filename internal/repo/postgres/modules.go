@@ -8,6 +8,7 @@ import (
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 	"github.com/endge-lab/service-backend/internal/usecase/ports"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const moduleColumns = "id::text, identity, name, description, revision, updated_by::text, deleted_at"
@@ -56,10 +57,11 @@ func (r *EndgeRepository) CreateOrRestoreModule(ctx context.Context, value entit
 	return saved, err
 }
 
-func (r *EndgeRepository) PatchModule(ctx context.Context, value entities.Module) (entities.Module, error) {
-	saved, err := scanModule(r.executor(ctx).QueryRow(ctx, `UPDATE modules SET name=$1,description=$2,updated_by=$3,revision=revision+1
-		WHERE id=$4 AND revision=$5 AND deleted_at IS NULL RETURNING `+moduleColumns, value.Name, value.Description, value.UpdatedBy, value.ID, value.Revision))
-	if errors.Is(err, ports.ErrNotFound) {
+func (r *EndgeRepository) PatchModule(ctx context.Context, previous string, value entities.Module) (entities.Module, error) {
+	saved, err := scanModule(r.executor(ctx).QueryRow(ctx, `UPDATE modules SET name=$1,description=$2,updated_by=$3,revision=revision+1,identity=$6
+		WHERE id=$4 AND revision=$5 AND identity=$7 AND deleted_at IS NULL RETURNING `+moduleColumns, value.Name, value.Description, value.UpdatedBy, value.ID, value.Revision, value.Identity, previous))
+	var dbErr *pgconn.PgError
+	if errors.Is(err, ports.ErrNotFound) || (errors.As(err, &dbErr) && dbErr.Code == "23505") {
 		return saved, ports.ErrModuleConflict
 	}
 	return saved, err
@@ -94,7 +96,7 @@ func (r *EndgeRepository) GetModuleVersion(ctx context.Context, moduleID, versio
 func (r *EndgeRepository) PublishModuleVersion(ctx context.Context, moduleID string, value entities.ModuleVersion) (entities.ModuleVersion, error) {
 	// The caller's transaction holds this lock through insertion so archiving and publishing are ordered.
 	var activeID string
-	if err := r.executor(ctx).QueryRow(ctx, "SELECT id::text FROM modules WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", moduleID).Scan(&activeID); err != nil {
+	if err := r.executor(ctx).QueryRow(ctx, "SELECT id::text FROM modules WHERE id=$1 AND identity=$2 AND deleted_at IS NULL FOR UPDATE", moduleID, value.Manifest.Identity).Scan(&activeID); err != nil {
 		return entities.ModuleVersion{}, repositoryError(err)
 	}
 	saved, err := scanModuleVersion(r.executor(ctx).QueryRow(ctx, `INSERT INTO module_versions

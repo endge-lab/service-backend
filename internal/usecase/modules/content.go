@@ -222,17 +222,17 @@ func canonicalAny(raw json.RawMessage) any {
 }
 
 // mutate runs fn under the module lock with the optional sequence guard and advances the change sequence.
-func (c *Content) mutate(ctx context.Context, moduleID string, expectedSequence *int64, fn func(context.Context, int64) error) (int64, error) {
+func (c *Content) mutate(ctx context.Context, module entities.Module, expectedSequence *int64, fn func(context.Context, int64) error) (int64, error) {
 	var sequence int64
 	err := c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, _, err := c.content.LockModule(ctx, moduleID)
+		current, _, err := c.content.LockModule(ctx, module.ID, module.Identity)
 		if err != nil {
 			return err
 		}
 		if expectedSequence != nil && *expectedSequence != current {
 			return ports.ErrModuleConflict
 		}
-		if sequence, err = c.content.BumpModuleSequence(ctx, moduleID, &current); err != nil {
+		if sequence, err = c.content.BumpModuleSequence(ctx, module.ID, &current); err != nil {
 			return err
 		}
 		return fn(ctx, sequence)
@@ -350,7 +350,7 @@ func (c *Content) CreateDocument(ctx context.Context, identity, kind string, raw
 	}
 	value := entities.ModuleDocument{Document: base, ModuleIdentity: module.Identity, Exported: exported}
 	var result entities.ModuleDocument
-	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module, nil, func(ctx context.Context, sequence int64) error {
 		folderID, txErr := c.content.ResolveModuleFolder(ctx, module.ID, value.FolderIdentity)
 		if txErr != nil {
 			return txErr
@@ -378,7 +378,7 @@ func (c *Content) PatchDocument(ctx context.Context, identity, kind, documentIde
 		return entities.ModuleDocument{}, shared.PreconditionRequired()
 	}
 	var result entities.ModuleDocument
-	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module, nil, func(ctx context.Context, sequence int64) error {
 		existing, txErr := c.content.GetModuleDocument(ctx, module.ID, kind, documentIdentity)
 		if txErr != nil {
 			return txErr
@@ -460,7 +460,7 @@ func (c *Content) SaveFolder(ctx context.Context, identity string, value entitie
 		return value, domainerrors.InvalidInput("module_folder_invalid", "Folder identity and displayName are required")
 	}
 	var result entities.ModuleFolder
-	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module, nil, func(ctx context.Context, sequence int64) error {
 		operation := "create"
 		var moved []entities.ModuleRevision
 		parentID, txErr := c.content.ResolveModuleFolder(ctx, module.ID, value.ParentIdentity)
@@ -544,7 +544,7 @@ func (c *Content) SaveResource(ctx context.Context, identity string, value entit
 		}
 	}
 	var result entities.ModuleResource
-	_, err = c.mutate(ctx, module.ID, nil, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module, nil, func(ctx context.Context, sequence int64) error {
 		operation := "create"
 		if expected > 0 {
 			operation = "update"
@@ -642,7 +642,7 @@ func (c *Content) Commit(ctx context.Context, identity string, expectedSequence 
 	var result entities.ModuleCommit
 	created := false
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, headID, txErr := c.content.LockModule(ctx, module.ID)
+		current, headID, txErr := c.content.LockModule(ctx, module.ID, module.Identity)
 		if txErr != nil {
 			return txErr
 		}
@@ -810,7 +810,7 @@ func (c *Content) RestoreCommit(ctx context.Context, identity, commitID string, 
 	}
 	var result entities.ModuleCommit
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		current, headID, txErr := c.content.LockModule(ctx, module.ID)
+		current, headID, txErr := c.content.LockModule(ctx, module.ID, module.Identity)
 		if txErr != nil {
 			return txErr
 		}
@@ -892,7 +892,7 @@ func (c *Content) RestoreRevision(ctx context.Context, identity, revisionID stri
 		return entities.ModuleRevision{}, err
 	}
 	var result entities.ModuleRevision
-	_, err = c.mutate(ctx, module.ID, &expectedSequence, func(ctx context.Context, sequence int64) error {
+	_, err = c.mutate(ctx, module, &expectedSequence, func(ctx context.Context, sequence int64) error {
 		revision, txErr := c.content.GetModuleRevision(ctx, module.ID, revisionID)
 		if txErr != nil {
 			return txErr

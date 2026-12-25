@@ -82,7 +82,16 @@ func (c *Content) UploadArtifact(ctx context.Context, identity string, data []by
 	if err != nil {
 		return entities.ModuleArtifact{}, false, domainerrors.InvalidInput("module_artifact_invalid", err.Error())
 	}
-	saved, created, err := c.content.SaveModuleArtifact(ctx, module.ID, artifact)
+	var saved entities.ModuleArtifact
+	var created bool
+	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		if _, _, lockErr := c.content.LockModule(ctx, module.ID, module.Identity); lockErr != nil {
+			return lockErr
+		}
+		var saveErr error
+		saved, created, saveErr = c.content.SaveModuleArtifact(ctx, module.ID, artifact)
+		return saveErr
+	})
 	return saved, created, contentError(err)
 }
 

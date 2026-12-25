@@ -14,7 +14,8 @@ type ModuleRepository interface {
 	ListModules(context.Context, bool) ([]entities.Module, error)
 	GetModule(context.Context, string) (entities.Module, error)
 	CreateOrRestoreModule(context.Context, entities.Module) (entities.Module, error)
-	PatchModule(context.Context, entities.Module) (entities.Module, error)
+	ModuleRenameBlocker(ctx context.Context, module entities.Module, previous string) (string, error)
+	PatchModule(context.Context, string, entities.Module) (entities.Module, error)
 	SetModuleDeleted(context.Context, string, int64, string, bool) (entities.Module, error)
 	ListModuleVersions(context.Context, string) ([]entities.ModuleVersion, error)
 	GetModuleVersion(context.Context, string, string, bool) (entities.ModuleVersion, error)
@@ -24,7 +25,7 @@ type ModuleRepository interface {
 // ModuleContentRepository stores module-owned folders, documents, resources,
 // artifacts, commits and workspace links.
 type ModuleContentRepository interface {
-	LockModule(context.Context, string) (int64, *string, error)
+	LockModule(context.Context, string, string) (int64, *string, error)
 	LockModuleRead(context.Context, string) (int64, *string, error)
 	BumpModuleSequence(context.Context, string, *int64) (int64, error)
 	ListModuleFolders(context.Context, string, bool) ([]entities.ModuleFolder, error)

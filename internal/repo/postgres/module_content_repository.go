@@ -33,10 +33,10 @@ func scanModuleFolder(row scanner) (entities.ModuleFolder, error) {
 }
 
 // LockModule serializes draft mutations and publication of one module.
-func (r *EndgeRepository) LockModule(ctx context.Context, moduleID string) (int64, *string, error) {
+func (r *EndgeRepository) LockModule(ctx context.Context, moduleID, identity string) (int64, *string, error) {
 	var sequence int64
 	var published *string
-	err := r.executor(ctx).QueryRow(ctx, `SELECT change_sequence,head_commit_id::text FROM modules WHERE id=$1 FOR UPDATE`, moduleID).Scan(&sequence, &published)
+	err := r.executor(ctx).QueryRow(ctx, `SELECT change_sequence,head_commit_id::text FROM modules WHERE id=$1 AND identity=$2 AND deleted_at IS NULL FOR UPDATE`, moduleID, identity).Scan(&sequence, &published)
 	return sequence, published, repositoryError(err)
 }
 

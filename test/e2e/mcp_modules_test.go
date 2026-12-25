@@ -76,6 +76,13 @@ func TestModuleMCP(t *testing.T) {
 			t.Fatalf("moduleAccess=%v want %s", value, want)
 		}
 	}
+	call(write, "create_module", moduleArgs{"identity": "temporary", "name": "Test"}, false)
+	rename := moduleArgs{"identity": "temporary", "revision": 1, "newIdentity": "renamed"}
+	call(read, "update_module", rename, true)
+	call(single, "update_module", rename, true)
+	if call(write, "update_module", rename, false)["identity"] != "renamed" {
+		t.Fatal("missing MCP rename")
+	}
 	create := moduleArgs{"identity": "airports", "name": "Airports"}
 	call(read, "create_module", create, true)
 	call(write, "create_module", create, false)
@@ -108,6 +115,9 @@ func TestModuleMCP(t *testing.T) {
 	}
 	run("module_document_history", doc)
 	art := run("upload_module_artifact", moduleArgs{"archiveBase64": base64.StdEncoding.EncodeToString(artifactZIP(t, "airports"))})
+	if call(full, "update_module", moduleArgs{"identity": "airports", "newIdentity": "moved", "revision": state()["module"].(moduleArgs)["revision"]}, true)["status"] != float64(409) {
+		t.Fatal("artifact did not block rename")
+	}
 	run("get_module_artifact_asset", moduleArgs{"artifactId": art["id"], "file": "module.js"})
 	run("save_module_resource", moduleArgs{"revision": 0, "export": "compact-table", "kind": "renderer", "label": "Compact", "contract": "sfc-renderer:Table", "artifactId": art["id"], "entrypoint": "compact"})
 	seq := state()["changeSequence"]
