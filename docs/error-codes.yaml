@@ -1847,6 +1847,13 @@ codes:
     sources:
       - internal/usecase/documents/contract.go
       - internal/usecase/workspace_state/support.go
+  - code: query_view_invalid
+    status: 400
+    defaultMessage: view must be application or omitted
+    meaning: Параметр view должен быть application или отсутствовать.
+    action: Исправьте параметр запроса, названный в message, по описанию параметра в OpenAPI и повторите запрос.
+    sources:
+      - internal/api/http/v1/shared/transport.go
   - code: read_only_field
     status: 400
     defaultMessage: Actor and audit fields are read-only

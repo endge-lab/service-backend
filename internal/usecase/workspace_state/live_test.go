@@ -14,6 +14,7 @@ type liveReadRepository struct {
 	t           *testing.T
 	transaction context.Context
 	exports     int
+	view        entities.SnapshotView
 }
 
 func (r *liveReadRepository) LiveWorkspaceVersion(ctx context.Context, workspaceID string) (string, error) {
@@ -23,11 +24,12 @@ func (r *liveReadRepository) LiveWorkspaceVersion(ctx context.Context, workspace
 	return "version", nil
 }
 
-func (r *liveReadRepository) ExportLiveWorkspace(ctx context.Context, workspaceID string) (json.RawMessage, error) {
+func (r *liveReadRepository) ExportLiveWorkspace(ctx context.Context, workspaceID string, view entities.SnapshotView) (json.RawMessage, error) {
 	if ctx != r.transaction || workspaceID != "workspace" {
 		r.t.Fatal("export must use the same workspace snapshot transaction")
 	}
 	r.exports++
+	r.view = view
 	return json.RawMessage(`{"kind":"workspace-snapshot"}`), nil
 }
 
@@ -47,13 +49,13 @@ func TestReadLiveSkipsExportForMatchingVersion(t *testing.T) {
 	repository := &liveReadRepository{t: t, transaction: tx}
 	coordinator := &Coordinator{repository: repository, tx: liveReadTransaction{ctx: tx}}
 
-	version, raw, err := coordinator.ReadLive(ctx, func(version string) bool { return version == "version" })
+	version, raw, err := coordinator.ReadLive(ctx, entities.SnapshotViewApplication, func(version string) bool { return version == "version" })
 	if err != nil || version != "version" || raw != nil || repository.exports != 0 {
 		t.Fatalf("matched read: version=%q, raw=%s, exports=%d, err=%v", version, raw, repository.exports, err)
 	}
 
-	version, raw, err = coordinator.ReadLive(ctx, func(string) bool { return false })
-	if err != nil || version != "version" || len(raw) == 0 || repository.exports != 1 {
+	version, raw, err = coordinator.ReadLive(ctx, entities.SnapshotViewApplication, func(string) bool { return false })
+	if err != nil || version != "version" || len(raw) == 0 || repository.exports != 1 || repository.view != entities.SnapshotViewApplication {
 		t.Fatalf("changed read: version=%q, raw=%s, exports=%d, err=%v", version, raw, repository.exports, err)
 	}
 }

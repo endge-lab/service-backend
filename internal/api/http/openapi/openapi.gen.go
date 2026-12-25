@@ -18,7 +18,7 @@ var openAPI3YAML = []byte(
 		"    «Агенты» документации (github.com/endge-lab/configurator-docs, docs/agents). Тот же API доступен через MCP (/mcp).\n" +
 		"  title: Endge Service Backend API\n" +
 		"  contact: {}\n" +
-		"  version: 0.35.0\n" +
+		"  version: 0.36.0\n" +
 		"paths:\n" +
 		"  /api/session/me:\n" +
 		"    get:\n" +
@@ -6565,6 +6565,13 @@ var openAPI3YAML = []byte(
 		"          required: true\n" +
 		"          schema:\n" +
 		"            type: string\n" +
+		"        - description: \"Состав snapshot. application – для запуска приложения: без удалённых документов, у Mock нет source и стоит contentDeferred\"\n" +
+		"          name: view\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"            enum:\n" +
+		"              - application\n" +
 		"        - description: ETag ранее полученного рабочего snapshot\n" +
 		"          name: If-None-Match\n" +
 		"          in: header\n" +
@@ -6605,6 +6612,12 @@ var openAPI3YAML = []byte(
 		"              description: Origin, X-Endge-Workspace, Authorization, Cookie\n" +
 		"              schema:\n" +
 		"                type: string\n" +
+		"        \"400\":\n" +
+		"          description: Некорректный view\n" +
+		"          content:\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"        \"401\":\n" +
 		"          description: Требуется аутентификация\n" +
 		"          content:\n" +
@@ -14775,6 +14788,13 @@ var openAPI3YAML = []byte(
 		"          schema:\n" +
 		"            type: boolean\n" +
 		"            default: false\n" +
+		"        - description: \"Состав snapshot. application – для запуска приложения: у Mock нет source и стоит contentDeferred\"\n" +
+		"          name: view\n" +
+		"          in: query\n" +
+		"          schema:\n" +
+		"            type: string\n" +
+		"            enum:\n" +
+		"              - application\n" +
 		"      responses:\n" +
 		"        \"200\":\n" +
 		"          description: Portable snapshot\n" +
@@ -14810,6 +14830,12 @@ var openAPI3YAML = []byte(
 		"              description: X-Endge-Workspace, Authorization, Cookie\n" +
 		"              schema:\n" +
 		"                type: string\n" +
+		"        \"400\":\n" +
+		"          description: Некорректный запрос\n" +
+		"          content:\n" +
+		"            application/json:\n" +
+		"              schema:\n" +
+		"                $ref: \"#/components/schemas/shared.ErrorResponse\"\n" +
 		"        \"401\":\n" +
 		"          description: Требуется аутентификация\n" +
 		"          content:\n" +

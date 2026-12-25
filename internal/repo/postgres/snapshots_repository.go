@@ -38,7 +38,8 @@ func (r *EndgeRepository) LiveWorkspaceVersion(ctx context.Context, workspaceID 
 }
 
 // ExportLiveWorkspace возвращает рабочее состояние workspace с локальными server state-полями.
-func (r *EndgeRepository) ExportLiveWorkspace(ctx context.Context, workspaceID string) (json.RawMessage, error) {
+// Представление приложения не читает удалённые документы и не содержит содержимого Mock.
+func (r *EndgeRepository) ExportLiveWorkspace(ctx context.Context, workspaceID string, view entities.SnapshotView) (json.RawMessage, error) {
 	workspace, err := r.getWorkspaceByID(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -59,7 +60,7 @@ func (r *EndgeRepository) ExportLiveWorkspace(ctx context.Context, workspaceID s
 	kinds := append(append([]string(nil), entities.DocumentCollections...), entities.FacetCollections...)
 	sort.Strings(kinds)
 	for _, kind := range kinds {
-		documents, listErr := r.listAllDocuments(ctx, workspaceID, kind, true)
+		documents, listErr := r.listAllDocuments(ctx, workspaceID, kind, view != entities.SnapshotViewApplication)
 		if listErr != nil {
 			return nil, listErr
 		}
@@ -68,6 +69,9 @@ func (r *EndgeRepository) ExportLiveWorkspace(ctx context.Context, workspaceID s
 			var item map[string]any
 			_ = json.Unmarshal(document.Data, &item)
 			configurationdomain.RemoveLegacySSEFromDocument(kind, item)
+			if kind == entities.CollectionMocks && view == entities.SnapshotViewApplication {
+				entities.DeferMockContent(item)
+			}
 			item["identity"] = document.Identity
 			item["displayName"] = document.DisplayName
 			item["description"] = document.Description

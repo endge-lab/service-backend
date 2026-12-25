@@ -45,6 +45,24 @@ func OptionalBoolQuery(c *fiber.Ctx, name string, fallback bool) (bool, error) {
 	return value, nil
 }
 
+// SnapshotViewQuery строго разбирает необязательный параметр view чтения snapshot.
+func SnapshotViewQuery(c *fiber.Ctx) (entities.SnapshotView, error) {
+	switch view := entities.SnapshotView(c.Query("view")); view {
+	case entities.SnapshotViewFull, entities.SnapshotViewApplication:
+		return view, nil
+	default:
+		return "", domainerrors.WithDetails(domainerrors.InvalidInput("query_view_invalid", "view must be application or omitted"), map[string]any{"field": "view"})
+	}
+}
+
+// SnapshotViewETag различает представления одной версии snapshot. ETag полного snapshot не меняется.
+func SnapshotViewETag(etag string, view entities.SnapshotView) string {
+	if view == entities.SnapshotViewFull {
+		return etag
+	}
+	return strings.TrimSuffix(etag, `"`) + ":" + string(view) + `"`
+}
+
 // LimitOffset строго разбирает стандартную пагинацию list endpoint.
 func LimitOffset(c *fiber.Ctx) (int, int, error) {
 	limit, offset := c.QueryInt("limit", 100), c.QueryInt("offset", 0)

@@ -111,6 +111,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 // @Param identity path string true "Identity release или last" maxlength(160)
 // @Param If-None-Match header string false "ETag ранее полученного release" example("\"sha256:0123456789abcdef\"")
 // @Param download query bool false "Скачать JSON как файл" default(false)
+// @Param view query string false "Состав snapshot. application – для запуска приложения: у Mock нет source и стоит contentDeferred" Enums(application)
 // @Success 200 {object} ExportResponse "Portable snapshot"
 // @Header 200 {string} ETag "Checksum релиза"
 // @Header 200 {string} Cache-Control "private, no-cache"
@@ -119,6 +120,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 // @Header 304 {string} ETag "Checksum релиза"
 // @Header 304 {string} Cache-Control "private, no-cache"
 // @Header 304 {string} Vary "X-Endge-Workspace, Authorization, Cookie"
+// @Failure 400 {object} shared.ErrorResponse "Некорректный запрос"
 // @Failure 401 {object} shared.ErrorResponse "Требуется аутентификация"
 // @Failure 403 {object} shared.ErrorResponse "Недостаточно прав"
 // @Failure 404 {object} shared.ErrorResponse "Ресурс не найден"
@@ -130,6 +132,10 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
 	}
+	view, err := shared.SnapshotViewQuery(c)
+	if err != nil {
+		return respond.WriteErrorResponse(c, err)
+	}
 	identity, err := shared.PathParam(c, "identity")
 	if err != nil {
 		return respond.WriteErrorResponse(c, err)
@@ -138,7 +144,7 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}
-	etag := `"` + metadata.Checksum + `"`
+	etag := shared.SnapshotViewETag(`"`+metadata.Checksum+`"`, view)
 	c.Set(fiber.HeaderETag, etag)
 	c.Set(fiber.HeaderCacheControl, "private, no-cache")
 	c.Set(fiber.HeaderVary, "X-Endge-Workspace, Authorization, Cookie")
@@ -149,11 +155,17 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}
+	data := artifact.Data
+	if view == entities.SnapshotViewApplication {
+		if data, err = entities.ApplicationSnapshot(data); err != nil {
+			return respond.RespondDomainError(c, nil, err)
+		}
+	}
 	c.Type("json")
 	if download {
 		c.Attachment(shared.SafeAttachmentName(artifact.Identity, "release") + "-release.json")
 	}
-	return c.Send(artifact.Data)
+	return c.Send(data)
 }
 
 // PlanRestore возвращает diff восстановления release.

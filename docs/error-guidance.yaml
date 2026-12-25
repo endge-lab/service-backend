@@ -497,6 +497,9 @@ codes:
   query_boolean_invalid:
     use: fix-query
     meaning: "Параметр запроса (details.field) должен быть true или false."
+  query_view_invalid:
+    use: fix-query
+    meaning: "Параметр view должен быть application или отсутствовать."
   snapshot_invalid:
     use: fix-query
     meaning: "Параметр snapshot должен быть boolean."
