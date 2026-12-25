@@ -29,7 +29,7 @@ func (c *Content) Links(ctx context.Context) ([]entities.ModuleLink, error) {
 // reference graph here: Configurator blocks disconnecting used modules and the
 // compiler reports references that remain after a direct API change.
 func (c *Content) SetLink(ctx context.Context, identity string, connected bool, expectedRevision int) (*entities.Workspace, bool, error) {
-	current, scope, err := shared.AdminContext(ctx)
+	current, scope, err := linkAccess(ctx, connected)
 	if err != nil {
 		return nil, false, err
 	}

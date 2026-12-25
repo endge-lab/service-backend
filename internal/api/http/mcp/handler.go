@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"context"
+	"github.com/endge-lab/service-backend/internal/usecase/modules"
 	"net/http"
+	"sync"
 
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 	"github.com/endge-lab/service-backend/internal/usecase/shared"
@@ -22,36 +24,24 @@ type requestContextKey struct{}
 // сессией, поэтому запросы можно направлять на любой экземпляр за балансировщиком.
 // Ответы — application/json без SSE. GET и DELETE отвечают 405, как разрешает спецификация.
 type Handler struct {
+	mu         sync.Mutex
 	servers    map[permissions]*mcp.Server
+	build      func(permissions) *mcp.Server
 	workspaces WorkspaceUseCase
 	serve      fiber.Handler
 }
 
-// NewHandler собирает MCP-серверы для всех наборов прав и net/http-адаптер.
+// NewHandler создаёт net/http-адаптер и кеш серверов по набору прав.
 func NewHandler(cfg Config, useCases UseCases, contracts Contracts, logger *zap.Logger) *Handler {
 	h := &Handler{servers: map[permissions]*mcp.Server{}, workspaces: useCases.Workspaces}
 	// Один источник документации на все наборы прав: общий кеш файлов.
 	docs := newDocsSource(cfg.AgentDocsURL, cfg.Version)
-	for _, write := range []bool{false, true} {
-		for _, commit := range []bool{false, true} {
-			for _, remove := range []bool{false, true} {
-				for _, token := range []bool{false, true} {
-					set := permissions{write: write, commit: commit, delete: remove, token: token}
-					h.servers[set] = newServer(cfg, useCases, contracts, logger, set, docs)
-					if token && write {
-						for _, workspace := range []workspaceTools{workspaceToolsManage, workspaceToolsPlatform} {
-							set.workspace = workspace
-							h.servers[set] = newServer(cfg, useCases, contracts, logger, set, docs)
-						}
-					}
-				}
-			}
-		}
-	}
+	// Construct only profiles actually requested. No user-specific data is cached.
+	h.build = func(set permissions) *mcp.Server { return newServer(cfg, useCases, contracts, logger, set, docs) }
 	streamable := mcp.NewStreamableHTTPHandler(h.server, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	h.serve = adaptor.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ctx, ok := r.Context().Value(requestContextKey{}).(context.Context); ok {
-			r = r.WithContext(ctx)
+			r = r.WithContext(modules.AgentContext(ctx))
 		}
 		streamable.ServeHTTP(w, r)
 	}))
@@ -63,6 +53,11 @@ func (h *Handler) server(r *http.Request) *mcp.Server {
 	allowed := permissionsFrom(r.Context())
 	if allowed.commit && !h.commitAvailable(r.Context()) {
 		allowed.commit = false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.servers[allowed] == nil {
+		h.servers[allowed] = h.build(allowed)
 	}
 	return h.servers[allowed]
 }
@@ -99,7 +94,7 @@ func (h *Handler) commitAvailable(ctx context.Context) bool {
 
 // Serve обрабатывает сообщение MCP.
 // @Summary MCP: сообщение клиента
-// @Description MCP-сервер Endge (Streamable HTTP, stateless, ответы application/json). Принимает JSON-RPC сообщения MCP: initialize, tools/list, tools/call, resources/list, resources/templates/list, resources/read. Инструменты вызывают те же use case, что REST; персональный токен ограничивает workspace, набор инструментов (scope, флаги commit, delete и manageWorkspaces) и помечает изменения в истории ревизий. Accept должен содержать application/json и text/event-stream.
+// @Description MCP-сервер Endge (Streamable HTTP, stateless, ответы application/json). Принимает JSON-RPC сообщения MCP: initialize, tools/list, tools/call, resources/list, resources/templates/list, resources/read. Инструменты вызывают те же use case, что REST; персональный токен ограничивает workspace, набор инструментов (scope, флаги commit, delete и manageWorkspaces) и помечает изменения в истории ревизий. Для общих модулей требуется Platform Admin и токен на все workspace либо сессия администратора платформы. Accept должен содержать application/json и text/event-stream.
 // @ID postMCP
 // @Tags MCP
 // @Accept json

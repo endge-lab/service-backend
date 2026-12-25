@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	moduleapi "github.com/endge-lab/service-backend/internal/api/http/v1/modules"
+	workspacemodule "github.com/endge-lab/service-backend/internal/api/http/v1/workspace_module"
 
 	"github.com/endge-lab/service-backend/internal/domain/entities"
 	"github.com/endge-lab/service-backend/internal/usecase/actions"
@@ -112,13 +114,18 @@ type FacetUseCase interface {
 	RestoreDocumentRevision(context.Context, string, string, string, int) (*entities.Document, error)
 }
 
-// ModuleUseCase читает общий каталог модулей, подключения и использование
-// (те же use case и проверки прав, что REST /api/v1/modules и /api/v1/workspace-modules).
+// ModuleUseCase composes the same two application ports used by REST.
 type ModuleUseCase interface {
-	Catalog(context.Context, bool) ([]entities.ModuleCatalogItem, error)
-	CatalogItem(context.Context, string) (entities.ModuleCatalogItem, error)
-	Usage(context.Context, string, modules.UsageQuery) (modules.UsagePage, error)
-	Links(context.Context) ([]entities.ModuleLink, error)
+	Documents(context.Context, string, bool) ([]entities.ModuleDocument, error)
+	Document(context.Context, string, string, string) (entities.ModuleDocument, error)
+	Revision(context.Context, string, string) (entities.ModuleRevision, error)
+	moduleapi.UseCase
+	workspacemodule.UseCase
+}
+
+type moduleServices struct {
+	*modules.UseCase
+	*modules.Content
 }
 
 // UseCases — входные порты MCP-инструментов. Documents индексирован именем коллекции.
@@ -166,6 +173,7 @@ type ConcreteUseCases struct {
 	Navigations    *navigations.UseCase
 	Styles         *styles.UseCase
 	Configurations *configurations.UseCase
+	ModuleCatalog  *modules.UseCase
 	ModuleContent  *modules.Content
 }
 
@@ -179,7 +187,7 @@ func BindUseCases(in ConcreteUseCases) UseCases {
 		Commits:    in.Commits,
 		Facets:     in.Facets,
 		Moves:      in.Lifecycle,
-		Modules:    in.ModuleContent,
+		Modules:    moduleServices{in.ModuleCatalog, in.ModuleContent},
 		Documents: map[string]DocumentUseCase{
 			entities.CollectionFolders:        in.Folders,
 			entities.CollectionTypes:          in.Types,

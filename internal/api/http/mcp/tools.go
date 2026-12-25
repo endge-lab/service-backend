@@ -366,6 +366,16 @@ func (t *tools) status(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) 
 		result["authentication"] = "user"
 		result["defaultWorkspace"] = nil
 	}
+	if t.useCases.Modules != nil {
+		access := "catalog"
+		if t.allowed.modules {
+			access = "read"
+			if t.allowed.write {
+				access = "write"
+			}
+		}
+		result["moduleAccess"] = access
+	}
 	if links := t.docs.links(); links != nil {
 		result["docs"] = links
 	}

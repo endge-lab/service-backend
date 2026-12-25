@@ -40,28 +40,37 @@ codes:
       - internal/usecase/access_control/usecase.go
   - code: access_token_admin_forbidden
     status: 403
-    defaultMessage: Administrative operations are not available to access tokens
+    defaultMessage: Access tokens cannot rewrite authentication profiles
+    otherMessages:
+      - Administrative operations are not available to access tokens
     meaning: Операция требует роли Admin workspace и недоступна персональному токену. Так защищены изменения профилей авторизации (auth-profiles).
     action: 'Не повторяйте с этим токеном. Для профиля авторизации: укажите в Query и Stream auth: { mode: ''inherit'' } или попросите пользователя создать профиль в Configurator и сошлитесь на его identity (auth: { mode: ''profile'', profile: ''<identity>'' }). Другие операции попросите выполнить пользователя в Configurator.'
     sources:
+      - internal/usecase/modules/transfer.go
       - internal/usecase/shared/context.go
   - code: access_token_commit_forbidden
     status: 403
     defaultMessage: Access token does not allow commits and releases
+    otherMessages:
+      - Access token does not allow commits or releases
     meaning: Токен выпущен без флага commit; коммиты и релизы токеном запрещены.
     action: Не повторяйте. Покажите пользователю план коммита (POST /api/v1/commits/plan, MCP endge_commit_plan) и попросите закоммитить в Configurator или выпустить токен с флагом commit.
     sources:
       - internal/api/http/mcp/tools.go
       - internal/api/http/middleware/access_token.go
+      - internal/usecase/modules/access.go
       - internal/usecase/shared/context.go
   - code: access_token_delete_forbidden
     status: 403
     defaultMessage: Access token does not allow deletion
+    otherMessages:
+      - Access token does not allow removal
     meaning: Токен выпущен без флага delete; удаление документов запрещено.
     action: Не повторяйте с этим токеном. Покажите пользователю, что нужно сделать, и попросите выполнить операцию в Configurator или выпустить токен с нужными флагами («Для агента» в Configurator).
     sources:
       - internal/api/http/mcp/tools.go
       - internal/api/http/middleware/access_token.go
+      - internal/usecase/modules/access.go
   - code: access_token_description_invalid
     status: 400
     defaultMessage: description must contain at most 1000 characters
@@ -169,9 +178,12 @@ codes:
   - code: access_token_scope_insufficient
     status: 403
     defaultMessage: Access token scope does not allow changes
+    otherMessages:
+      - Module changes require write scope
     meaning: Токен выпущен со scope=read и не разрешает изменения.
     action: Не повторяйте с этим токеном. Покажите пользователю, что нужно сделать, и попросите выполнить операцию в Configurator или выпустить токен с нужными флагами («Для агента» в Configurator).
     sources:
+      - internal/usecase/modules/access.go
       - internal/usecase/shared/context.go
   - code: access_token_scope_invalid
     status: 400
@@ -723,6 +735,7 @@ codes:
     meaning: Запрос некорректен.
     action: Не повторяйте запрос без изменений. Исправьте поле, названное в message (и в details.field, если оно есть), по схеме операции в OpenAPI и отправьте запрос снова.
     sources:
+      - internal/api/http/mcp/module_reads.go
       - internal/domain/errors/common.go
   - code: common.not_found
     status: 404
@@ -1457,10 +1470,13 @@ codes:
       - internal/usecase/modules/content.go
   - code: module_entity_not_found
     status: 404
-    defaultMessage: Module, folder, document, resource or commit not found
+    defaultMessage: Module folder not found
+    otherMessages:
+      - Module, folder, document, resource or commit not found
     meaning: Модуль, его папка, документ, ресурс или коммит не найдены.
     action: Перечитайте состояние GET /api/v1/modules/{identity}/state или историю и используйте существующий identity.
     sources:
+      - internal/api/http/mcp/module_writes.go
       - internal/usecase/modules/content.go
   - code: module_folder_cycle
     status: 400
@@ -1509,11 +1525,11 @@ codes:
       - internal/usecase/modules/usecase.go
   - code: module_platform_admin_required
     status: 403
-    defaultMessage: Publishing modules requires a platform admin session
+    defaultMessage: Module state requires Platform Admin and an all-workspaces token or user session
     meaning: Изменять каталог, содержимое и историю модулей может администратор платформы.
-    action: Используйте сессию администратора платформы.
+    action: Для MCP проверьте роль Platform Admin владельца и allWorkspaces токена. Для REST используйте сессию администратора платформы.
     sources:
-      - internal/usecase/modules/usecase.go
+      - internal/usecase/modules/access.go
   - code: module_resource_artifact_invalid
     status: 400
     defaultMessage: Artifact does not belong to this module
@@ -2263,6 +2279,7 @@ codes:
       - internal/usecase/access_control/usecase.go
       - internal/usecase/backups/commands.go
       - internal/usecase/backups/queries.go
+      - internal/usecase/modules/access.go
       - internal/usecase/shared/context.go
       - internal/usecase/workspace_state/adjunct_transfer.go
       - internal/usecase/workspace_state/commit_restore.go

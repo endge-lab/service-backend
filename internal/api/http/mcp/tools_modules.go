@@ -25,9 +25,6 @@ type moduleLinksInput struct {
 	Workspace string `json:"workspace,omitempty" jsonschema:"Identity workspace. Можно опустить для токена на один workspace"`
 }
 
-// registerModuleTools adds read-only shared module tools. Module authoring,
-// publication, JavaScript upload, connect/disconnect and transfer stay in the
-// platform-admin REST/UI workflow and are not available through MCP.
 func (t *tools) registerModuleTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "endge_list_modules",
@@ -49,6 +46,15 @@ func (t *tools) registerModuleTools(server *mcp.Server) {
 		Description: "Модули, подключённые к workspace. Подключение открывает экспорты редактору и компилятору и само ничего не запускает.",
 		Annotations: readOnly("Подключённые модули"),
 	}, t.listWorkspaceModules)
+	if t.allowed.modules {
+		t.registerModuleReads(server)
+		if t.allowed.write {
+			t.registerModuleWrites(server)
+		}
+	}
+	if (t.allowed.modules && t.allowed.write) || (!t.allowed.token && t.allowed.commit) {
+		t.registerModuleLinks(server)
+	}
 }
 
 func (t *tools) listModules(ctx context.Context, _ *mcp.CallToolRequest, _ moduleListInput) (*mcp.CallToolResult, any, error) {

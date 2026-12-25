@@ -66,6 +66,9 @@ func (c *Content) Transfer(ctx context.Context, identity string, request Transfe
 	if err != nil {
 		return TransferResult{}, err
 	}
+	if err = requireFlags(ctx, true, true); err != nil {
+		return TransferResult{}, err
+	}
 	_, scope, err := shared.WriteContext(ctx)
 	if err != nil {
 		return TransferResult{}, err
@@ -164,6 +167,9 @@ func (c *Content) Transfer(ctx context.Context, identity string, request Transfe
 			result.Moved = append(result.Moved, module.Identity+":"+item.Identity)
 		}
 		for _, rewrite := range request.Rewrites {
+			if _, viaToken := entities.AccessTokenFromContext(txctx); viaToken && rewrite.Type == entities.CollectionAuthProfiles {
+				return domainerrors.Forbidden("access_token_admin_forbidden", "Access tokens cannot rewrite authentication profiles")
+			}
 			if moved[rewrite.Type+":"+rewrite.Identity] {
 				continue
 			}
