@@ -107,10 +107,10 @@ func (h *Handler) create(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(result)
 }
 
-// @Summary Изменить название или описание
+// @Summary Изменить карточку общего модуля
 // @ID patchModule
 // @Tags Модули
-// @Description Операция администратора платформы. Каталог общий для всех рабочих пространств.
+// @Description Администратор платформы может менять название и описание независимо от идентификатора. Для смены идентификатора передайте newIdentity по старому адресу. Подключения, сохранённые ссылки, история привязок и ZIP блокируют переименование. При конфликте изменения карточки не сохраняются.
 // @Accept json
 // @Header 200 {string} ETag "Новая ревизия метаданных"
 // @Param identity path string true "Идентификатор модуля"
@@ -131,10 +131,10 @@ func (h *Handler) patch(c *fiber.Ctx) error {
 		return respond.WriteErrorResponse(c, err)
 	}
 	var request PatchRequest
-	if err := c.BodyParser(&request); err != nil || (request.Name == nil && request.Description == nil) {
-		return respond.RespondDomainError(c, nil, domainerrors.InvalidInput("module_metadata_invalid", "Provide a name or description"))
+	if err := c.BodyParser(&request); err != nil || (request.Name == nil && request.Description == nil && request.NewIdentity == nil) {
+		return respond.RespondDomainError(c, nil, domainerrors.InvalidInput("module_metadata_invalid", "Provide name, description or newIdentity"))
 	}
-	result, err := h.usecase.Patch(c.UserContext(), c.Params("identity"), int64(version), request.Name, request.Description)
+	result, err := h.usecase.Patch(c.UserContext(), c.Params("identity"), int64(version), request.Name, request.Description, request.NewIdentity)
 	if err != nil {
 		return respond.RespondDomainError(c, nil, err)
 	}

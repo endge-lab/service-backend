@@ -1504,12 +1504,20 @@ codes:
     sources:
       - internal/usecase/modules/content.go
       - internal/usecase/modules/transfer.go
+  - code: module_identity_blocked
+    status: 409
+    defaultMessage: ""
+    meaning: Новый идентификатор занят или с модулем связаны подключения, документы, история либо архивы.
+    action: Проверьте details.reason и использование модуля. Выберите свободный идентификатор или сохраните только название и описание без newIdentity. Историю и версии удалять не нужно.
+    sources:
+      - internal/usecase/modules/usecase.go
   - code: module_metadata_invalid
     status: 400
     defaultMessage: Invalid module identity, name or description
     otherMessages:
       - Module identity must be lowercase kebab-case
-      - Provide a name or description
+      - Module identity must be lowercase kebab-case, up to 128 characters
+      - Provide name, description or newIdentity
     meaning: Поля карточки модуля отсутствуют или не проходят проверку.
     action: Укажите identity в нижнем регистре, название и необязательное описание в пределах лимита.
     sources:

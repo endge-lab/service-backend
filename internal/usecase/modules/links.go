@@ -43,6 +43,11 @@ func (c *Content) SetLink(ctx context.Context, identity string, connected bool, 
 	var workspace *entities.Workspace
 	changed := false
 	err = c.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		if connected && module.DeletedAt == nil {
+			if _, _, lockErr := c.content.LockModule(ctx, module.ID, module.Identity); lockErr != nil {
+				return lockErr
+			}
+		}
 		linked, txErr := c.content.WorkspaceLinkedToModule(ctx, scope.Workspace.ID, module.ID)
 		if txErr != nil {
 			return txErr
